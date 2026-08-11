@@ -1,0 +1,25 @@
+{
+  "currency": "USD",
+  "hard_cap_usd": 100.0,
+  "max_first_training_job_usd": 10.0,
+  "max_transcription_pilot_usd": 1.0,
+  "max_inference_evaluation_usd": 2.0,
+  "mode": "paper_trading_only",
+  "paid_calls_require_offline_gate": true,
+  "deployments_enabled": true,
+  "real_money_trading_enabled": false,
+  "rates": {
+    "elevenlabs_scribe_v2_usd_per_hour": 0.22,
+    "fireworks_kimi_k2p6_input_usd_per_million_tokens": 0.95,
+    "fireworks_kimi_k2p6_output_usd_per_million_tokens": 4.0,
+    "fireworks_kimi_k2p6_priority_input_usd_per_million_tokens": 1.5,
+    "fireworks_kimi_k2p6_priority_output_usd_per_million_tokens": 6.0,
+    "fireworks_kimi_k3_input_usd_per_million_tokens": 3.0,
+    "fireworks_kimi_k3_output_usd_per_million_tokens": 15.0,
+    "fireworks_h100_usd_per_hour": 7.0,
+    "fireworks_sft_upto_16b_usd_per_million_tokens": 0.5,
+    "fireworks_sft_16p1_to_80b_usd_per_million_tokens": 3.0,
+    "fireworks_sft_80p1_to_300b_usd_per_million_tokens": 6.0,
+    "fireworks_sft_over_300b_usd_per_million_tokens": 10.0
+  }
+}

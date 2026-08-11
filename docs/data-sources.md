@@ -1,0 +1,97 @@
+# Data source register
+
+This register separates sources that are safe to use now from promising sources that still need
+license, provenance, or timestamp checks. A large corpus is not useful if its historical cutoff
+cannot be reconstructed.
+
+## Use now
+
+### Official White House video and captions
+
+- **Role:** current Trump monologues, event metadata, and audio for reporter-to-Trump diarization.
+- **Provenance:** original White House YouTube uploads with stable video IDs and upload dates.
+- **Cutoff fields:** event date from the title when present, upload date, video ID, and source URL.
+- **Limits:** automatic captions do not reliably separate reporters from Trump. Use ElevenLabs
+  diarization only for a bounded Q-and-A subset.
+
+### Official 2017-2021 White House archive
+
+- **Role:** historical human-edited, speaker-labeled reporter-to-Trump exchanges.
+- **Cutoff fields:** exact page date when available; otherwise the official monthly sitemap bucket.
+- **Leakage control:** all pages from one month stay on the same side of a chronological split.
+- **Limits:** the archive ends in 2021, so it supplies behavioral coverage but cannot be the final
+  current-era test.
+
+### GovInfo Compilation of Presidential Documents
+
+- **Role:** authoritative speeches, exchanges with reporters, interviews, news conferences, and
+  event metadata from 1993 onward.
+- **Why it ranks first for the next collector:** the collection is official, regularly updated,
+  chronological, and includes date, name, subject, location, category, and notes metadata. GovInfo
+  says recent documents are checked against audio or video when available.
+- **Source:** <https://www.govinfo.gov/help/cpd>
+- **Implementation rule:** preserve package ID, document ID, issue date, first-seen timestamp, and
+  source URL. Never replace an old snapshot silently when GovInfo corrects a document.
+
+### CNN/Stiles Truth Social archive
+
+- **Role:** Trump's own posts and reply context.
+- **Why it is useful:** the linked CNN data exports JSON, CSV, and Parquet snapshots and reports a
+  five-minute refresh cycle.
+- **Source:** <https://github.com/stiles/trump-truth-social-archive>
+- **Limits:** the repository's original workflow was disabled in October 2025. The live CNN export
+  is a separate upstream source. Snapshot immutable content and `first_seen_at`; do not use mutable
+  engagement totals as historical features.
+
+## Context feeds, not response labels
+
+### GDELT
+
+- **Role:** recent people, organizations, locations, and events that may shape the next answer.
+- **Source:** <https://www.gdeltproject.org/data.html>
+- **Cutoff rule:** use GDELT's ingestion timestamp as the earliest availability boundary. Event time
+  alone is insufficient because older events can be ingested later.
+- **Limits:** noisy machine extraction. Retrieve it as context and measure lift; do not treat it as
+  a fact table or direct Trump-response label.
+
+### Wikidata
+
+- **Role:** stable identity and office relationships such as aliases, organizations, and roles.
+- **Source:** <https://www.wikidata.org/wiki/Wikidata:Database_download>
+- **Cutoff rule:** weekly dumps are suitable for present-day identity resolution. Historical
+  evaluation requires revision timestamps or time-qualified claims.
+
+## Promising but gated
+
+- **Factbase transcript mirrors:** useful current speaker-labeled coverage, but licensing and exact
+  update provenance must be verified before bulk training.
+- **Hugging Face Trump speech and Truth Social datasets:** useful as discovery indexes or frozen
+  comparison corpora. Several carry noncommercial, no-derivatives, gated, or custom licenses.
+- **Rev transcripts:** useful for held-out spot checks and gap detection, not bulk training until
+  reuse terms are clear.
+- **Third-party Trump archives:** use to find missing original sources, not as the canonical copy.
+
+For any dataset supplied later, require the license, original source URLs, speaker labels, event
+time, first-publication time, correction policy, and the last five refresh timestamps before it is
+admitted to training.
+
+## Temporal retrieval experiment
+
+Do not build a full knowledge graph first. Establish retrieval lift in this order:
+
+1. Fine-tuned model with no retrieval.
+2. Cutoff-filtered BM25 retrieval.
+3. BM25 plus dense retrieval and reranking.
+4. Hybrid retrieval plus one-hop temporal adjacency.
+
+The lightweight graph may contain `utterance`, `event`, `person`, `organization`, `place`, `topic`,
+`post`, and `market_question` nodes. Allowed edges include `spoke_at`, `asked_by`, `met_with`,
+`mentioned`, `responded_to`, `holds_role`, `about_topic`, and `before`.
+
+Every item and relationship stores `occurred_at`, `published_at`, `first_seen_at`, source URL,
+confidence, and extraction version. A relationship unavailable at the simulated prediction cutoff
+is excluded even if it is known today.
+
+Keep the graph layer only if a frozen ablation shows either at least 5 percentage points of
+entity recall at 20 improvement or at least 0.005 lower mention-market Brier score, with no
+calibration regression. Otherwise, the simpler hybrid retriever wins.

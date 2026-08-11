@@ -1,0 +1,16 @@
+.env*
+!.env.example
+.venv/
+dist/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+
+# Raw and generated research artifacts are reproducible and can be large.
+data/raw/
+data/processed/
+data/fireworks/
+data/utterance/
+artifacts/*.json
+artifacts/*.lock
