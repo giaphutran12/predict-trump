@@ -13,7 +13,7 @@ from predict_trump.action_forecasting import (
     evaluate_action_baseline,
     normalize_action_events,
 )
-from predict_trump.fireworks_action import _require_offline_gate
+from predict_trump.fireworks_action import _require_offline_gate, _validate_action_expert_records
 
 
 def _market(
@@ -234,6 +234,7 @@ def test_slates_support_independent_actions_and_withhold_prices_from_most_expert
     assert "do not normalize them to sum to 1" in non_market_prompt["messages"][0]["content"]
     assert prompts[0]["prompt_version"] == "v3"
     assert len(prompts[0]["prompt_sha256"]) == 64
+    assert prompts[0]["input_cutoff_safe"] is True
     assert "assigned expert_id" not in legacy_prompts[0]["messages"][0]["content"]
     assert slates[0]["input_audit"]["cutoff_safe"] is True
 
@@ -437,3 +438,22 @@ def test_paid_action_experts_fail_closed_without_a_passing_offline_gate(tmp_path
         _require_offline_gate(failed)
     with pytest.raises(RuntimeError, match="major_action_markets_only"):
         _require_offline_gate(wrong_scope)
+
+
+def test_paid_action_experts_reject_unsafe_or_mutated_prompts() -> None:
+    safe_slate = {
+        "slate_id": "slate:paid",
+        "horizon": "next_7_days",
+        "outcome_ids": ["action:one", "no_major_action"],
+        "candidates": [],
+        "input_audit": {"cutoff_safe": True},
+    }
+    safe = build_expert_prompt_records([safe_slate])[:1]
+    unsafe = [{**safe[0], "input_cutoff_safe": False}]
+    mutated = [{**safe[0], "messages": [{"role": "user", "content": "changed"}]}]
+
+    _validate_action_expert_records(safe)
+    with pytest.raises(RuntimeError, match="cutoff-safe prompt inputs"):
+        _validate_action_expert_records(unsafe)
+    with pytest.raises(RuntimeError, match="exact prompt SHA-256"):
+        _validate_action_expert_records(mutated)

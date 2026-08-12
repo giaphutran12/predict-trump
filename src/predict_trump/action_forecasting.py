@@ -832,6 +832,8 @@ def build_expert_prompt_records(
                     "expert_id": expert_id,
                     "prompt_version": prompt_version,
                     "prompt_sha256": prompt_sha256,
+                    "input_cutoff_safe": (slate.get("input_audit") or {}).get("cutoff_safe")
+                    is True,
                     "messages": messages,
                 }
             )

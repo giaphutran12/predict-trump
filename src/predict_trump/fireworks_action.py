@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from .action_forecasting import _prompt_sha256
 from .budget import BudgetPolicy, finalize_spend, reserve_spend
 from .fireworks import load_local_environment
 from .fireworks_inference import (
@@ -21,6 +22,32 @@ from .fireworks_inference import (
 from .io import write_json, write_jsonl
 
 logger = logging.getLogger(__name__)
+
+
+def _validate_action_expert_records(records: list[dict[str, Any]]) -> None:
+    for row in records:
+        slate_id = str(row.get("slate_id") or "")
+        expert_id = str(row.get("expert_id") or "")
+        if row.get("input_cutoff_safe") is not True:
+            logger.error(
+                "action expert inference blocked because prompt input is not cutoff-safe slate=%s "
+                "expert=%s",
+                slate_id,
+                expert_id,
+            )
+            raise RuntimeError("action expert inference requires cutoff-safe prompt inputs")
+        messages = row.get("messages")
+        if not isinstance(messages, list):
+            raise TypeError(f"action expert prompt has no messages for {slate_id}/{expert_id}")
+        expected_hash = str(row.get("prompt_sha256") or "")
+        if not expected_hash or _prompt_sha256(messages) != expected_hash:
+            logger.error(
+                "action expert inference blocked because prompt hash is invalid slate=%s expert=%s",
+                slate_id,
+                expert_id,
+            )
+            raise RuntimeError("action expert inference requires an exact prompt SHA-256 binding")
+    logger.info("validated action expert prompt inputs records=%d", len(records))
 
 
 def _require_offline_gate(path: Path) -> dict[str, Any]:
@@ -93,6 +120,7 @@ def run_action_experts(
     selected = records[:limit] if limit else records
     if not selected:
         raise ValueError("at least one action expert prompt is required")
+    _validate_action_expert_records(selected)
     _require_offline_gate(baseline_report_path)
     inference_records = [{"messages": row["messages"]} for row in selected]
     policy = BudgetPolicy.load()
