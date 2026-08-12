@@ -174,6 +174,7 @@ def _action_baseline(args: argparse.Namespace) -> None:
         rows,
         train_fraction=args.train_fraction,
         prior_strength=args.prior_strength,
+        include_signal_markets=args.include_signal_markets,
     )
     write_json(args.output, report)
     logger.info(
@@ -930,6 +931,7 @@ def build_parser() -> argparse.ArgumentParser:
     action_baseline.add_argument("--input", type=Path, default=DEFAULT_ACTION_HISTORY_PATH)
     action_baseline.add_argument("--train-fraction", type=float, default=0.8)
     action_baseline.add_argument("--prior-strength", type=float, default=8)
+    action_baseline.add_argument("--include-signal-markets", action="store_true")
     action_baseline.add_argument("--output", type=Path, default=DEFAULT_ACTION_BASELINE_PATH)
     action_baseline.set_defaults(handler=_action_baseline)
 

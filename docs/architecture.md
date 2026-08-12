@@ -75,8 +75,9 @@ relationship history are supporting signals.
 
 The system must pass each rung before a paid expansion:
 
-1. Action-family Brier score against a train-climatology prior on later whole events.
-2. Any proposed horizon probability feature against action family alone.
+1. Major-action-family Brier score against a train-climatology prior on later whole events. Speech
+   and post markets may be analyzed separately but cannot promote the major-action system.
+2. Any proposed horizon probability feature against both action family and climatology.
 3. Complete independent candidate forecasts with valid evidence citations.
 4. Forward Brier and log loss after the frozen action slate resolves.
 5. Incremental value over the market probability on identical questions.

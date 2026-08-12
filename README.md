@@ -11,10 +11,12 @@ in [the results report](docs/results.md).
 
 ## Current verdict
 
-The action ontology is useful; the live ensemble is not trusted yet. On a chronological future
-split of 9,361 resolved Trump-action markets, action-family priors improved Brier score from
-0.2303 to 0.2219. Adding a crude deadline bucket worsened it to 0.2252, so adaptive horizons are
-used to choose forecast windows, not as a claimed probability improvement.
+The action ontology is useful for organizing evidence; its probability baseline did not clear the
+major-action gate. On 1,626 resolved major-action questions, the future-split action-family Brier
+score was 0.1838 versus 0.1724 for plain training climatology. Family plus deadline bucket scored
+0.1776, also worse than climatology. The earlier apparent lift, 0.2219 versus 0.2303, came from a
+broader corpus dominated by speech-word markets. Those markets remain behavioral signals, but they
+are not promotion evidence for the primary product.
 
 The first frozen action snapshot produced one 7-day slate and one 30-day slate. Both legacy v1
 distributions selected `no_major_action`, which means none of the listed candidates, not that Trump
@@ -109,6 +111,9 @@ committed alongside the raw responses. Current v3 prompts bind specialist identi
 binary probabilities, and record a SHA-256 hash in future prediction rows. Changing candidates
 changes the slate ID, and
 aggregation fails closed rather than joining predictions to a different question.
+
+The paid v1 run occurred before the major-only scope audit exposed the failed gate. It is retained
+as a paper research receipt, not justification for another paid run.
 
 `export-current-holdout-sft` keeps the primary GovInfo holdout frozen and writes post-cutoff
 additional-source examples to `final-dialogue-auxiliary-eval.jsonl` for a separate robustness

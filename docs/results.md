@@ -2,9 +2,9 @@
 
 ## Operational verdict
 
-The primary product target is now the next meaningful action. The historical action-family signal
-passed its offline gate, but the first live ensemble did not earn trust. It remains a timestamped
-paper forecast awaiting resolution.
+The primary product target is now the next meaningful action. A scope-corrected historical
+baseline failed its offline gate, and the first live ensemble did not earn trust. It remains a
+timestamped paper forecast awaiting resolution, not evidence for paid expansion.
 
 The next-reply benchmark and compact relationship graph remain useful evidence components. Kimi
 K2.6 is still the best measured next-reply system, but that does not make it a validated action
@@ -26,24 +26,32 @@ against the $100 hard cap. No real-money trading path exists in the repository.
 ## Next-action baseline
 
 The action collector inspected 1,500 public Polymarket events at
-`2026-08-12T11:00:34.209684+00:00`. It recognized 9,898 direct Trump-action markets, including
-9,361 resolved rows. Eleven action families were observed. The evaluation split keeps whole events
-together and cuts at 2026-03-31.
+`2026-08-12T11:00:34.209684+00:00`. It recognized 9,898 direct Trump-action and behavioral-signal
+markets, including 9,361 resolved rows across 11 families. The primary benchmark excludes speech
+content and social-post markets, leaving 1,626 resolved major-action questions. Its evaluation
+split keeps whole events together and cuts at 2025-12-31.
 
 | Forecast | Future rows | Brier score | Log loss | Accuracy |
 |---|---:|---:|---:|---:|
-| Coin flip | 2,786 | 0.2500 | 0.6931 | 0.3564 |
-| Training-set climatology | 2,786 | 0.2303 | 0.6533 | 0.6436 |
-| Action-family prior | 2,786 | **0.2219** | **0.6379** | 0.6400 |
-| Action family plus deadline bucket | 2,786 | 0.2252 | 0.6459 | 0.6353 |
+| Coin flip | 560 | 0.2500 | 0.6931 | 0.2214 |
+| Training-set climatology | 560 | **0.1724** | **0.5287** | **0.7786** |
+| Action-family prior | 560 | 0.1838 | 0.5681 | 0.7607 |
+| Action family plus deadline bucket | 560 | 0.1776 | 0.5532 | **0.7786** |
 
-The action ontology gate passed. The deadline-bucket probability feature failed. Adaptive horizons
-remain useful for selecting when to forecast, but are not credited with calibration lift.
+Both promotion gates fail because neither action-family forecast beats climatology. On the broader
+9,361-row diagnostic that includes word and post markets, family prior did improve Brier from
+0.2303 to 0.2219. That result describes behavioral signal markets and is not transferred to the
+major-action product. Adaptive horizons remain useful for selecting when to forecast, but are not
+credited with calibration lift.
 
 ## First forward action forecast
 
 The frozen context cutoff is `2026-08-11T20:59:09.865086+00:00`. Six Kimi K2.6 specialist roles
 scored each slate once at a total cost of $0.068385.
+
+This call was made after the broad diagnostic passed but before the major-only scope audit. The
+audit invalidated the promotion decision. The run is preserved because deleting an inconvenient
+result would damage the paper trail; no repeat or paid expansion is justified.
 
 | Horizon | Highest-probability v1 outcome | First-action probability | Independent market reference |
 |---|---|---:|---|

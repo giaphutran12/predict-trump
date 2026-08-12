@@ -484,8 +484,22 @@ def evaluate_action_baseline(
     *,
     train_fraction: float = 0.8,
     prior_strength: float = 8.0,
+    include_signal_markets: bool = False,
 ) -> dict[str, Any]:
-    resolved = [row for row in rows if row.get("resolved_yes") is not None]
+    resolved = [
+        row
+        for row in rows
+        if row.get("resolved_yes") is not None
+        and (
+            include_signal_markets
+            or bool(
+                row.get(
+                    "is_major_action",
+                    str(row.get("action_family") or "") in MAJOR_ACTION_FAMILIES,
+                )
+            )
+        )
+    ]
     train, evaluation, cutoff = split_by_event_time(resolved, train_fraction=train_fraction)
     train_labels = [int(row["resolved_yes"]) for row in train]
     eval_labels = [int(row["resolved_yes"]) for row in evaluation]
@@ -517,6 +531,13 @@ def evaluate_action_baseline(
     }
     report = {
         "ontology_version": ACTION_ONTOLOGY_VERSION,
+        "evaluation_scope": (
+            "all_action_and_behavioral_signal_markets"
+            if include_signal_markets
+            else "major_action_markets_only"
+        ),
+        "input_rows": len(rows),
+        "resolved_rows": len(resolved),
         "train_rows": len(train),
         "evaluation_rows": len(evaluation),
         "train_events": len({str(row["event_id"]) for row in train}),
@@ -533,9 +554,14 @@ def evaluate_action_baseline(
             },
             "horizon_as_probability_feature": {
                 "metric": "brier",
-                "requirement": "family_horizon_prior beats action_family_prior",
+                "requirement": (
+                    "family_horizon_prior beats both action_family_prior and train_climatology"
+                ),
                 "passed": metrics["family_horizon_prior"]["brier"]
-                < metrics["action_family_prior"]["brier"],
+                < min(
+                    metrics["action_family_prior"]["brier"],
+                    metrics["train_climatology"]["brier"],
+                ),
             },
         },
     }

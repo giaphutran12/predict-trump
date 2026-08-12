@@ -128,6 +128,8 @@ def test_action_ontology_and_baseline_are_chronological() -> None:
 
     assert ontology["markets"] == 10
     assert set(ontology["families"]) == {"diplomacy", "executive_policy"}
+    assert report["evaluation_scope"] == "major_action_markets_only"
+    assert report["resolved_rows"] == 10
     assert report["train_events"] == 8
     assert report["evaluation_events"] == 2
     assert set(report["metrics"]) == {
@@ -140,6 +142,28 @@ def test_action_ontology_and_baseline_are_chronological() -> None:
         "action_ontology",
         "horizon_as_probability_feature",
     }
+
+
+def test_major_action_baseline_excludes_speech_and_post_signal_markets() -> None:
+    rows = []
+    for index in range(10):
+        family = "executive_policy" if index < 8 else "speech_content"
+        rows.append(
+            {
+                "event_id": f"event-{index}",
+                "event_ends_at": f"2026-{index + 1:02d}-01T00:00:00Z",
+                "market_id": f"market-{index}",
+                "action_family": family,
+                "horizon_bucket": "next_7_days",
+                "resolved_yes": index % 2,
+            }
+        )
+
+    major = evaluate_action_baseline(rows)
+    all_signals = evaluate_action_baseline(rows, include_signal_markets=True)
+
+    assert major["resolved_rows"] == 8
+    assert all_signals["resolved_rows"] == 10
 
 
 def test_slates_support_independent_actions_and_withhold_prices_from_most_experts() -> None:
