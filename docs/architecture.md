@@ -1,27 +1,62 @@
-# Behavioral next-utterance model
+# Adaptive-horizon next-action forecaster
 
 ## Objective
 
-Given only information available at a cutoff time, predict Donald Trump's next utterance as
-accurately as possible for the situation. Prediction-market mention probabilities are derived
-from this model; they are not the model's primary training target.
+Given only information available at a cutoff time, predict Donald Trump's next meaningful action
+at the horizon justified by the situation. A meaningful action is one that can be written as an
+objective Polymarket-style resolution question. Literal next replies, speeches, posts, and
+relationship history are supporting signals.
 
 ## System shape
 
-1. **Chronological speech corpus**
+1. **Market-derived action ontology**
+   - Discover public Polymarket questions containing Trump, then keep only actions controlled by
+     Trump. Outcomes such as winning an election and actions by another person are rejected.
+   - Classify accepted questions into social post, speech content, military/security, diplomacy,
+     personnel/clemency, executive policy, announcement, campaign/political, legal/financial,
+     public appearance, and commercial/media families.
+   - Speech-word and post-count markets remain useful behavioral labels, but they are excluded
+     from the next-major-action slate.
+2. **Adaptive forecast horizon**
+   - Use the market's explicit deadline when one exists.
+   - Otherwise use a scheduled event or recent high-urgency evidence to choose 4 hours, 24 hours,
+     7 days, 14 days, or 30 days.
+   - A horizon controls when a prediction is made and scored. It is not used as a probability
+     feature until it beats the family-only baseline on a future split.
+3. **Independent action slate**
+   - Deduplicate open markets into at most six actions per horizon.
+   - Forecast every listed market independently because several actions can occur in one horizon.
+     Rank the candidates by probability. Add `no_major_action` as a separate residual estimate.
+   - The residual means none of the listed actions occurs in the horizon. It does not mean Trump
+     takes no other meaningful action.
+   - Changing the cutoff, horizon, or candidates changes the slate ID. Prompt version and SHA-256
+     bind the probability contract, so old predictions cannot silently attach to a new question.
+   - Every market row needs an `observed_at` timestamp no later than the context cutoff. A dated
+     deadline in the authoritative rule takes precedence, then the child market deadline, then the
+     broader parent-event deadline.
+4. **Context-first specialist ensemble**
+   - Six roles receive the same frozen slate: behavioral memory, speech/social, executive policy,
+     diplomacy/security, political/legal, and market calibration.
+   - Non-market specialists do not see market prices. The calibration specialist does.
+   - Evidence includes timestamped current events, recent Trump posts, and earlier cited public
+     exchanges from the temporal relationship graph.
+   - Every specialist returns an independent probability for every candidate, a probability that
+     none occurs, and cited evidence IDs. Candidate probabilities are not normalized to sum to one.
+     Unknown citations and expert-identity drift are logged and downweighted.
+5. **Chronological speech corpus**
    - Official White House YouTube videos are the first source.
    - The official 2017-2021 White House archive supplies human-edited, speaker-labeled Q-and-A.
    - Public original-language captions are preferred because they are free and timestamped.
    - ElevenLabs Scribe v2 is a fallback for missing captions or multi-speaker material where
      diarization matters. It is never called automatically merely to increase dataset size.
-2. **Training examples**
+6. **Training examples**
    - Input: event type, location, audience, timestamp, previous Trump utterances, immediately
      preceding dialogue, and recent retrieved context available before the cutoff.
    - Output: Trump's next utterance or bounded continuation.
    - Examples are ordered and split by event date. No excerpt from one event crosses the split.
    - A second-source Q-and-A item at or after the frozen cutoff is exported to a separate
      auxiliary evaluation file. It cannot move the primary cutoff or enter training.
-3. **Situational retrieval**
+7. **Situational retrieval**
    - At prediction time, retrieve recent speeches, public schedule, official releases, posts,
      and current reporting published before the cutoff.
    - Every retrieved item carries a source URL and publication timestamp.
@@ -31,7 +66,7 @@ from this model; they are not the model's primary training target.
      people and entities through `asked_about` and `responded_with_entity`. One-hop traversal may
      find earlier exchanges through shared entities, but co-occurrence never becomes a friendship,
      influence, or private-knowledge claim.
-4. **Generation and market projection**
+8. **Generation and market projection**
    - Sample many plausible next utterances from the tuned model.
    - Apply the exact market resolution rule to every sample.
    - The fraction satisfying the rule is the model probability.
@@ -41,13 +76,15 @@ from this model; they are not the model's primary training target.
 
 ## Evaluation ladder
 
-The model must pass each rung before the next paid step:
+The system must pass each rung before a paid expansion:
 
-1. Next-utterance holdout loss against the untuned base model.
-2. Phrase and named-entity recall on future events.
-3. Calibration and Brier score for held-out mention markets.
-4. Incremental value over the opening market probability on identical rows.
-5. Forward paper-trading results after spread and fees.
+1. Major-action-family Brier score against a train-climatology prior on later whole events. Speech
+   and post markets may be analyzed separately but cannot promote the major-action system.
+2. Any proposed horizon probability feature against both action family and climatology.
+3. Complete independent candidate forecasts with valid evidence citations.
+4. Forward Brier and log loss after the frozen action slate resolves.
+5. Incremental value over the market probability on identical questions.
+6. Paper-trading results after spread and fees.
 
 Generation comparisons use a deterministic event-balanced slice spanning the complete future
 holdout. A convenient first-N slice can be dominated by a handful of long press events and is not
@@ -57,6 +94,16 @@ events rather than pretending adjacent questions from one appearance are indepen
 Semantic similarity is diagnostic only. A continuation can sound Trump-like while predicting
 the wrong topic, person, number, or decision. Model selection therefore reports both full-token
 overlap and a standard English stop-word-filtered content-token score.
+
+## Why context-first, not another blind fine-tune
+
+The Stanford self-report agent study supports supplying rich, person-specific evidence at
+inference time. Its current paper reports 83% of participant test-retest consistency from
+interviews alone and 86% when interview and survey evidence are combined. That is performance on
+held-out survey, personality, game, and experiment responses. It is not 86% accuracy on arbitrary
+future actions. This project adopts the evidence-packet and held-out-evaluation method, not the
+headline as a forecasting claim. See the [current paper](https://arxiv.org/abs/2411.10109) and
+[Stanford overview](https://hai.stanford.edu/policy/simulating-human-behavior-with-ai-agents).
 
 ## Relationship memory and weights
 
@@ -75,6 +122,10 @@ earlier two-epoch experiment collapsed answer length.
 ## Leakage rules
 
 - A source published after the prediction cutoff is forbidden.
+- A market snapshot, action slate, expert prediction, and eventual outcome keep separate
+  timestamps. Later prices and outcomes cannot enter an earlier prompt.
+- A post-cutoff or untimestamped market snapshot is rejected. An expert response without the exact
+  prompt hash is rejected. Audit-only legacy overrides mark the result invalid rather than usable.
 - A speech's transcript can train later examples, never its own prediction.
 - Markets from the same event stay in one split.
 - Early-resolved Yes markets from unfinished parent events are excluded until the event closes.
@@ -83,6 +134,7 @@ earlier two-epoch experiment collapsed answer length.
 ## Spending rules
 
 - Public captions and offline baselines first.
+- Collect and score free public action-market history before a paid specialist call.
 - Use Scribe only on a measured caption-quality or diarization failure set.
 - First Fireworks experiment uses the smallest tunable model that can establish learning signal.
 - The frozen future holdout is uploaded as a separate evaluation dataset; it is never carved from

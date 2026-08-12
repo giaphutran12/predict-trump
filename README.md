@@ -1,20 +1,37 @@
 # Predict Trump
 
-Research prototype for forecasting resolved Trump mention markets without future-data
-leakage. The operating mode is paper trading only.
+Research prototype for forecasting Donald Trump's next meaningful, market-compatible action
+without future-data leakage. The operating mode is paper trading only.
 
-The primary objective is a [behavioral next-utterance model](docs/architecture.md). Mention-market
-forecasting is its first externally scored downstream test. The ranked source and temporal
-retrieval policy is in [the data source register](docs/data-sources.md). Frozen benchmark results
-and model-selection evidence are in [the results report](docs/results.md).
+The primary objective is an [adaptive-horizon action forecaster](docs/architecture.md). The
+next-utterance model and temporal relationship graph are evidence components, not the final
+product. The ranked source and temporal retrieval policy is in
+[the data source register](docs/data-sources.md). Frozen benchmark and forward-paper results are
+in [the results report](docs/results.md).
 
 ## Current verdict
 
-Kimi K2.6 with compact relationship memory is the best measured next-reply system on the frozen
-chronological evaluation. Its graph context nearly doubled proper-name recall. A graph-conditioned
-Qwen3 8B tune completed and was evaluated, but it remained too terse and scored significantly
-worse on unigram overlap and proper-name recall. The prediction-market backtest found no model edge
-over opening prices. Everything remains paper-only and observe-only.
+The action ontology is useful for organizing evidence; its probability baseline did not clear the
+major-action gate. On 1,626 resolved major-action questions, the future-split action-family Brier
+score was 0.1838 versus 0.1724 for plain training climatology. Family plus deadline bucket scored
+0.1776, also worse than climatology. The earlier apparent lift, 0.2219 versus 0.2303, came from a
+broader corpus dominated by speech-word markets. Those markets remain behavioral signals, but they
+are not promotion evidence for the primary product.
+
+The first frozen action snapshot produced one 7-day slate and one 30-day slate. Both legacy v1
+distributions selected `no_major_action`, which means none of the listed candidates, not that Trump
+will do nothing. Those first-action distributions are not directly comparable with independent
+Polymarket probabilities by deadline, and 7 of 12 model responses drifted from their assigned
+specialist identity. A later audit also found that its market snapshot was 14 hours newer than the
+stated context cutoff and its response rows predated prompt hashes. It is now explicitly
+`valid_forward_forecast=false`, `paper_action=observe_invalid_audit_only`, `actionable=false`, and
+`order_placed=false`. The default v3 contract forecasts every market independently and fails closed
+on cutoff or prompt-hash drift.
+
+Kimi K2.6 with compact relationship memory remains the best measured next-reply component. Its
+graph context nearly doubled proper-name recall. The graph-conditioned Qwen3 8B fine-tune remained
+too terse and was rejected. The older mention-market backtest also found no edge over opening
+prices.
 
 The relationship-memory layer indexes people,
 organizations, geopolitical entities, questions, answers, and public events without asserting
@@ -23,14 +40,15 @@ recall from 0.0882 to 0.1797, with a source-event clustered 95% delta interval o
 
 ## Product sanity check
 
-- **Question:** can information available before an event improve on naive mention-market
-  forecasts and, eventually, the market's own early probability?
-- **Smallest useful loop:** collect resolved markets, split whole events by time, beat simple
-  baselines, then fine-tune only if the held-out result justifies it.
+- **Question:** can cutoff-safe behavioral, relationship, event, and market evidence forecast the
+  next meaningful Trump action better than simple historical priors and current market prices?
+- **Smallest useful loop:** learn an action ontology from resolved markets, create a small action
+  slate, issue timestamped independent paper probabilities, then score them after resolution.
 - **User:** a researcher who needs a probability, its evidence cutoff, and an auditable
   backtest. An entertaining Trump impersonation is not a forecasting result.
 - **Feasibility:** Polymarket exposes public event, market, outcome, and trade data. Historical
-  speeches and posts are the harder enrichment layer and must be timestamped before the event.
+  speeches, posts, relationships, schedules, and world events are enrichment layers and must be
+  timestamped before the cutoff.
 - **Go-to-market:** none yet. A public paper-trading track record is the proof artifact. Claims
   about profit wait for forward results after fees and spread.
 
@@ -83,7 +101,26 @@ uv run predict-trump export-current-holdout-sft
 uv run predict-trump balance-dialogue-eval --input data/fireworks/final-dialogue-eval.jsonl --manifest data/fireworks/final-dialogue-eval.manifest.jsonl --limit 100 --output data/fireworks/final-dialogue-eval-balanced-100.jsonl --manifest-output data/fireworks/final-dialogue-eval-balanced-100.manifest.jsonl --receipt artifacts/final-dialogue-eval-balanced-100-receipt.json
 uv run predict-trump build-relationship-graph --train data/fireworks/v2/final-dialogue-train.jsonl --train-manifest data/fireworks/v2/final-dialogue-train.manifest.jsonl
 uv run predict-trump graph-retrieval-ablation --train data/fireworks/v2/final-dialogue-train.jsonl --train-manifest data/fireworks/v2/final-dialogue-train.manifest.jsonl --eval data/fireworks/v2/final-dialogue-combined-balanced-200.jsonl --eval-manifest data/fireworks/v2/final-dialogue-combined-balanced-200.manifest.jsonl
+uv run predict-trump collect-actions --query Trump --max-pages 30
+uv run predict-trump action-baseline
+uv run predict-trump build-forward-context
+uv run predict-trump build-action-slates --max-candidates-per-horizon 6
+uv run predict-trump run-action-experts --service-tier standard --max-tokens 700
+uv run predict-trump aggregate-action-experts --minimum-experts 6
 ```
+
+`run-action-experts` is the only paid command in this action loop. It is budget-reserved before
+the first request. The current frozen run cost $0.068385. Its reconstructed v1 prompt artifact is
+committed alongside the raw responses. Current v3 prompts bind specialist identity, use independent
+binary probabilities, and record a SHA-256 hash in future prediction rows. Changing candidates
+changes the slate ID, and
+aggregation fails closed rather than joining predictions to a different question.
+
+The paid v1 run occurred before the major-only scope audit exposed the failed gate. It is retained
+as a paper research receipt, not justification for another paid run. `run-action-experts` now
+fails closed while `artifacts/action-baseline.json` reports that failed major-action gate.
+The audit-only `--allow-*-for-audit` flags exist only to reconstruct that invalid legacy receipt;
+normal forecast generation rejects post-cutoff markets and unhashed predictions.
 
 `export-current-holdout-sft` keeps the primary GovInfo holdout frozen and writes post-cutoff
 additional-source examples to `final-dialogue-auxiliary-eval.jsonl` for a separate robustness
@@ -102,6 +139,16 @@ Outputs:
   loss once those forecast markets appear in a later resolved snapshot.
 - `data/paper/forward-context.json`: a cutoff-safe current-situation bundle. Active market phrases
   are counted for later evaluation but withheld from the model context to prevent prompt priming.
+- `data/processed/resolved-action-markets.jsonl`: normalized historical Trump-controlled action
+  questions used for chronological evaluation.
+- `data/paper/active-action-markets.jsonl`: an immutable public-market snapshot for candidate
+  discovery, with no order path.
+- `data/paper/action-slates.jsonl`: adaptive-horizon candidate sets. Candidates may co-occur; the
+  residual outcome means none of the listed actions.
+- `data/paper/action-expert-predictions.jsonl`: specialist probability distributions with cited
+  evidence IDs and response-audit metadata.
+- `data/paper/action-forecasts.jsonl`: pooled, human-readable paper forecasts, market gaps, expert
+  disagreement, and explicit non-actionability flags.
 - `artifacts/baseline-report.json`: time-split metrics and data-quality receipts.
 - `data/fireworks/train.jsonl` and `eval.jsonl`: OpenAI-compatible chat records.
 - `data/fireworks/*.manifest.jsonl`: IDs and dates kept outside the training payload for audit.
@@ -122,15 +169,17 @@ land on both sides of the split.
 
 ## What this does not prove
 
-The frozen benchmark measures likely next replies to known reporter questions. It does not prove
-that the system can predict the topic of an unprompted future appearance, or that it can beat a
-prediction market after fees and spread. Schedule, venue, audience, posts, and current news remain
-cutoff-sensitive inputs. They need separate forward evaluation before they can be trusted, and a
-weekly market probability must not be treated as equivalent to a next-utterance sample rate.
+The frozen next-reply benchmark measures likely answers to known reporter questions. The action
+baseline measures historical market categories. Neither proves that the live ensemble can predict
+an unprompted future action or beat a market after fees and spread. The first two forward slates
+are observations awaiting resolution, not validation. Schedule, venue, audience, posts, and
+current news remain cutoff-sensitive inputs.
 
 ## Sources
 
 - [Polymarket API overview](https://docs.polymarket.com/api-reference/introduction)
 - [Polymarket market discovery](https://docs.polymarket.com/market-data/fetching-markets)
+- [Polymarket events and negative-risk markets](https://docs.polymarket.com/concepts/markets-events)
+- [Stanford self-report grounded agents, current paper](https://arxiv.org/abs/2411.10109)
 - [Fireworks supervised fine-tuning](https://docs.fireworks.ai/fine-tuning/fine-tuning-models)
 - [Fireworks REST authentication](https://docs.fireworks.ai/api-reference/introduction)

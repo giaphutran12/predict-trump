@@ -2,10 +2,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .action_forecasting import (
+    aggregate_expert_predictions,
+    build_action_ontology,
+    build_action_slates,
+    build_expert_prompt_records,
+    evaluate_action_baseline,
+    normalize_action_events,
+)
 from .archive import (
     collect_archive_transcripts,
     discover_archive_transcript_urls,
@@ -17,6 +26,7 @@ from .dialogue import export_current_holdout_sft, export_dialogue_sft
 from .elevenlabs import transcribe_with_diarization
 from .evaluation import evaluate, split_by_event_time
 from .fireworks import check_authentication, export_sft
+from .fireworks_action import run_action_experts
 from .fireworks_deployment import run_tuned_evaluation
 from .fireworks_inference import DEFAULT_MODEL, run_fireworks_evaluation
 from .fireworks_training import FireworksTrainingClient
@@ -78,6 +88,18 @@ DEFAULT_PAPER_BASELINE_PATH = Path("data/paper/phrase-history-forecasts.jsonl")
 DEFAULT_PAPER_REPORT_PATH = Path("artifacts/paper-evaluation.json")
 DEFAULT_FORWARD_SOURCES_PATH = Path("data/paper/forward-sources.jsonl")
 DEFAULT_FORWARD_CONTEXT_PATH = Path("data/paper/forward-context.json")
+DEFAULT_ACTION_RAW_PATH = Path("data/raw/polymarket-trump-events.jsonl")
+DEFAULT_ACTION_HISTORY_PATH = Path("data/processed/resolved-action-markets.jsonl")
+DEFAULT_ACTIVE_ACTION_PATH = Path("data/paper/active-action-markets.jsonl")
+DEFAULT_ACTION_ONTOLOGY_PATH = Path("artifacts/action-ontology.json")
+DEFAULT_ACTION_BASELINE_PATH = Path("artifacts/action-baseline.json")
+DEFAULT_ACTION_SLATES_PATH = Path("data/paper/action-slates.jsonl")
+DEFAULT_ACTION_PROMPTS_PATH = Path("data/paper/action-expert-prompts.jsonl")
+DEFAULT_ACTION_PREDICTIONS_PATH = Path("data/paper/action-expert-predictions.jsonl")
+DEFAULT_ACTION_EXPERT_REPORT_PATH = Path("artifacts/action-expert-run.json")
+DEFAULT_ACTION_FORECASTS_PATH = Path("data/paper/action-forecasts.jsonl")
+
+logger = logging.getLogger(__name__)
 
 
 def _collect(args: argparse.Namespace) -> None:
@@ -116,6 +138,195 @@ def _collect_active(args: argparse.Namespace) -> None:
             sort_keys=True,
         )
     )
+
+
+def _collect_actions(args: argparse.Namespace) -> None:
+    events = search_events(args.query, max_pages=args.max_pages)
+    observed_at = datetime.now(UTC)
+    resolved, active, receipt = normalize_action_events(events, observed_at=observed_at)
+    raw_count = write_jsonl(args.raw_output, events)
+    resolved_count = write_jsonl(args.resolved_output, resolved)
+    active_count = write_jsonl(args.active_output, active)
+    ontology = build_action_ontology([*resolved, *active])
+    full_receipt = {
+        **receipt,
+        "raw_events_written": raw_count,
+        "resolved_written": resolved_count,
+        "active_written": active_count,
+        "raw_output": str(args.raw_output),
+        "resolved_output": str(args.resolved_output),
+        "active_output": str(args.active_output),
+        "ontology": ontology,
+    }
+    write_json(args.ontology_output, full_receipt)
+    logger.info(
+        "collected action market corpus resolved=%d active=%d ontology=%s",
+        resolved_count,
+        active_count,
+        args.ontology_output,
+    )
+    print(json.dumps(full_receipt, indent=2, sort_keys=True))
+
+
+def _action_baseline(args: argparse.Namespace) -> None:
+    rows = list(read_jsonl(args.input))
+    report = evaluate_action_baseline(
+        rows,
+        train_fraction=args.train_fraction,
+        prior_strength=args.prior_strength,
+        include_signal_markets=args.include_signal_markets,
+    )
+    write_json(args.output, report)
+    logger.info(
+        "wrote action baseline eval_rows=%d gate=%s output=%s",
+        report["evaluation_rows"],
+        report["promotion_gates"],
+        args.output,
+    )
+    print(json.dumps(report, indent=2, sort_keys=True))
+
+
+def _relationship_evidence_for_actions(
+    active: list[dict[str, Any]],
+    context: dict[str, Any],
+    args: argparse.Namespace,
+) -> dict[str, list[dict[str, Any]]]:
+    if not active:
+        logger.info(
+            "relationship graph skipped because no cutoff-safe action markets were selected"
+        )
+        return {}
+    if not args.graph_train.exists() or not args.graph_train_manifest.exists():
+        logger.warning(
+            "relationship graph skipped because inputs are missing train=%s manifest=%s",
+            args.graph_train,
+            args.graph_train_manifest,
+        )
+        return {}
+    train = list(read_jsonl(args.graph_train))
+    manifest = list(read_jsonl(args.graph_train_manifest))
+    transcripts = [
+        row for path in args.graph_transcript_input if path.exists() for row in read_jsonl(path)
+    ]
+    graph = TemporalRelationshipGraph.build(train, manifest, transcripts)
+    cutoff = str(context["cutoff"])
+    evidence_by_market: dict[str, list[dict[str, Any]]] = {}
+    for market in active:
+        rows = []
+        for result in graph.search(
+            str(market["market_question"]),
+            cutoff=cutoff,
+            top_k=args.graph_top_k,
+            lookback_days=args.graph_lookback_days,
+        ):
+            document = result.document
+            rows.append(
+                {
+                    "published_at": document.published_at,
+                    "event": document.event,
+                    "source": document.source,
+                    "source_url": document.source_url,
+                    "matched_entities": graph.registry.labels(set(result.direct_entity_ids)),
+                    "one_hop_entities": graph.registry.labels(set(result.bridge_entity_ids)),
+                    "reporter": document.reporter,
+                    "trump_response": " ".join(document.trump_response.split()[:40]),
+                }
+            )
+        evidence_by_market[str(market["market_id"])] = rows
+    logger.info(
+        "retrieved action relationship evidence markets=%d rows=%d",
+        len(active),
+        sum(len(rows) for rows in evidence_by_market.values()),
+    )
+    return evidence_by_market
+
+
+def _build_action_slates(args: argparse.Namespace) -> None:
+    active = list(read_jsonl(args.active))
+    context = json.loads(args.context.read_text(encoding="utf-8"))
+    draft_slates = build_action_slates(
+        active,
+        context,
+        max_candidates_per_horizon=args.max_candidates_per_horizon,
+        allow_post_cutoff_markets_for_audit=args.allow_post_cutoff_markets_for_audit,
+        allow_legacy_api_deadlines_for_audit=args.allow_legacy_api_deadlines_for_audit,
+    )
+    selected_market_ids = {
+        str(candidate["market_id"]) for slate in draft_slates for candidate in slate["candidates"]
+    }
+    selected_active = [
+        market for market in active if str(market["market_id"]) in selected_market_ids
+    ]
+    relationship_evidence = _relationship_evidence_for_actions(selected_active, context, args)
+    slates = build_action_slates(
+        active,
+        context,
+        relationship_evidence=relationship_evidence,
+        max_candidates_per_horizon=args.max_candidates_per_horizon,
+        allow_post_cutoff_markets_for_audit=args.allow_post_cutoff_markets_for_audit,
+        allow_legacy_api_deadlines_for_audit=args.allow_legacy_api_deadlines_for_audit,
+    )
+    prompts = build_expert_prompt_records(slates, prompt_version=args.prompt_version)
+    slate_count = write_jsonl(args.slates_output, slates)
+    prompt_count = write_jsonl(args.prompts_output, prompts)
+    receipt = {
+        "slates": slate_count,
+        "candidates": sum(len(row["candidates"]) for row in slates),
+        "expert_prompts": prompt_count,
+        "prompt_version": args.prompt_version,
+        "relationship_evidence_rows": sum(
+            len(row["evidence"]["relationship_history"]) for row in slates
+        ),
+        "slates_output": str(args.slates_output),
+        "prompts_output": str(args.prompts_output),
+        "paper_trading_only": True,
+    }
+    logger.info(
+        "wrote action slates slates=%d prompts=%d outputs=%s,%s",
+        slate_count,
+        prompt_count,
+        args.slates_output,
+        args.prompts_output,
+    )
+    print(json.dumps(receipt, indent=2, sort_keys=True))
+
+
+def _run_action_experts(args: argparse.Namespace) -> None:
+    report = run_action_experts(
+        list(read_jsonl(args.input)),
+        predictions_output=args.predictions_output,
+        report_output=args.report_output,
+        model=args.model,
+        max_tokens=args.max_tokens,
+        limit=args.limit,
+        service_tier=args.service_tier,
+        baseline_report_path=args.baseline_report,
+    )
+    print(json.dumps(report, indent=2, sort_keys=True))
+
+
+def _aggregate_action_experts(args: argparse.Namespace) -> None:
+    reports = aggregate_expert_predictions(
+        list(read_jsonl(args.slates)),
+        list(read_jsonl(args.prompts)),
+        list(read_jsonl(args.predictions)),
+        minimum_experts=args.minimum_experts,
+        allow_legacy_unhashed_predictions_for_audit=(
+            args.allow_legacy_unhashed_predictions_for_audit
+        ),
+        allow_invalid_inputs_for_audit=args.allow_invalid_inputs_for_audit,
+    )
+    count = write_jsonl(args.output, reports)
+    receipt = {
+        "forecasts": count,
+        "output": str(args.output),
+        "winners": [row["winner"] for row in reports],
+        "validated_edge": False,
+        "paper_trading_only": True,
+        "orders_placed": 0,
+    }
+    logger.info("wrote action ensemble forecasts=%d output=%s", count, args.output)
+    print(json.dumps(receipt, indent=2, sort_keys=True))
 
 
 def _paper_baseline(args: argparse.Namespace) -> None:
@@ -162,9 +373,7 @@ def _build_forward_context(args: argparse.Namespace) -> None:
         json.dumps(
             {
                 "cutoff": context["cutoff"],
-                "recent_posts": len(
-                    context["generation_context"]["recent_truth_social_posts"]
-                ),
+                "recent_posts": len(context["generation_context"]["recent_truth_social_posts"]),
                 "current_events": len(context["generation_context"]["current_events"]),
                 "market_phrases_withheld": True,
                 "output": str(args.output),
@@ -192,8 +401,7 @@ def _sample_forward(args: argparse.Namespace) -> None:
 def _project_forward_mentions(args: argparse.Namespace) -> None:
     samples = [str(row["prediction"]) for row in read_jsonl(args.samples)]
     projections = [
-        project_next_utterance_mentions(samples, market)
-        for market in read_jsonl(args.active)
+        project_next_utterance_mentions(samples, market) for market in read_jsonl(args.active)
     ]
     count = write_jsonl(args.output, projections)
     print(
@@ -212,10 +420,7 @@ def _project_forward_mentions(args: argparse.Namespace) -> None:
 
 
 def _context_sensitivity(args: argparse.Namespace) -> None:
-    variants = {
-        path.stem: list(read_jsonl(path))
-        for path in args.projections
-    }
+    variants = {path.stem: list(read_jsonl(path)) for path in args.projections}
     report = context_sensitivity_report(
         variants,
         max_stable_range=args.max_stable_range,
@@ -342,16 +547,9 @@ def _export_dialogue_sft(args: argparse.Namespace) -> None:
 
 def _export_current_holdout_sft(args: argparse.Namespace) -> None:
     archive = list(read_jsonl(args.archive_input))
-    current = [
-        row
-        for path in args.current_input
-        for row in read_jsonl(path)
-    ]
+    current = [row for path in args.current_input for row in read_jsonl(path)]
     additional_train = [
-        row
-        for path in args.additional_train_input
-        if path.exists()
-        for row in read_jsonl(path)
+        row for path in args.additional_train_input if path.exists() for row in read_jsonl(path)
     ]
     receipt = export_current_holdout_sft(
         archive,
@@ -431,19 +629,12 @@ def _compare_generations(args: argparse.Namespace) -> None:
         candidate = [row for row in candidate if int(row["eval_index"]) >= args.start_index]
         baseline = [row for row in baseline if int(row["eval_index"]) >= args.start_index]
     if args.end_index_exclusive is not None:
-        candidate = [
-            row for row in candidate if int(row["eval_index"]) < args.end_index_exclusive
-        ]
-        baseline = [
-            row for row in baseline if int(row["eval_index"]) < args.end_index_exclusive
-        ]
+        candidate = [row for row in candidate if int(row["eval_index"]) < args.end_index_exclusive]
+        baseline = [row for row in baseline if int(row["eval_index"]) < args.end_index_exclusive]
     groups = None
     if args.manifest:
         groups = {
-            index: str(
-                row.get("source_url")
-                or f"{row.get('date', '')}|{row.get('event', '')}"
-            )
+            index: str(row.get("source_url") or f"{row.get('date', '')}|{row.get('event', '')}")
             for index, row in enumerate(read_jsonl(args.manifest))
         }
     report = paired_generation_comparison(
@@ -589,10 +780,7 @@ def _build_relationship_graph(args: argparse.Namespace) -> None:
     train = list(read_jsonl(args.train))
     train_manifest = list(read_jsonl(args.train_manifest))
     transcripts = [
-        row
-        for path in args.transcript_input
-        if path.exists()
-        for row in read_jsonl(path)
+        row for path in args.transcript_input if path.exists() for row in read_jsonl(path)
     ]
     graph = TemporalRelationshipGraph.build(train, train_manifest, transcripts)
     nodes = write_jsonl(args.nodes_output, graph.node_rows())
@@ -614,15 +802,10 @@ def _graph_retrieval_ablation(args: argparse.Namespace) -> None:
     evaluation = list(read_jsonl(args.eval))
     evaluation_manifest = list(read_jsonl(args.eval_manifest))
     transcripts = [
-        row
-        for path in args.transcript_input
-        if path.exists()
-        for row in read_jsonl(path)
+        row for path in args.transcript_input if path.exists() for row in read_jsonl(path)
     ]
     graph = TemporalRelationshipGraph.build(train, train_manifest, transcripts)
-    lexical_index = TemporalBM25Index(
-        retrieval_documents(train, train_manifest, [])
-    )
+    lexical_index = TemporalBM25Index(retrieval_documents(train, train_manifest, []))
     report = graph_retrieval_ablation(
         evaluation,
         evaluation_manifest,
@@ -666,10 +849,7 @@ def _augment_graph_retrieval(args: argparse.Namespace) -> None:
     evaluation = list(read_jsonl(args.eval))
     evaluation_manifest = list(read_jsonl(args.eval_manifest))
     transcripts = [
-        row
-        for path in args.transcript_input
-        if path.exists()
-        for row in read_jsonl(path)
+        row for path in args.transcript_input if path.exists() for row in read_jsonl(path)
     ]
     graph = TemporalRelationshipGraph.build(train, train_manifest, transcripts)
     lexical_index = TemporalBM25Index(retrieval_documents(train, train_manifest, []))
@@ -697,10 +877,7 @@ def _export_graph_conditioned_sft(args: argparse.Namespace) -> None:
     train = list(read_jsonl(args.train))
     train_manifest = list(read_jsonl(args.train_manifest))
     transcripts = [
-        row
-        for path in args.transcript_input
-        if path.exists()
-        for row in read_jsonl(path)
+        row for path in args.transcript_input if path.exists() for row in read_jsonl(path)
     ]
     graph = TemporalRelationshipGraph.build(train, train_manifest, transcripts)
     records, manifest, receipt = build_graph_conditioned_training_set(
@@ -729,7 +906,7 @@ def _export_graph_conditioned_sft(args: argparse.Namespace) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="predict-trump",
-        description="Paper-only Trump mention-market forecasting research",
+        description="Paper-only Trump action and mention-market forecasting research",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -748,6 +925,102 @@ def build_parser() -> argparse.ArgumentParser:
     active.add_argument("--output", type=Path, default=DEFAULT_ACTIVE_MARKETS_PATH)
     active.set_defaults(handler=_collect_active)
 
+    action_collect = subparsers.add_parser(
+        "collect-actions",
+        help="collect Trump-controlled action markets and build the action ontology",
+    )
+    action_collect.add_argument("--query", default="Trump")
+    action_collect.add_argument("--max-pages", type=int, default=30)
+    action_collect.add_argument("--raw-output", type=Path, default=DEFAULT_ACTION_RAW_PATH)
+    action_collect.add_argument("--resolved-output", type=Path, default=DEFAULT_ACTION_HISTORY_PATH)
+    action_collect.add_argument("--active-output", type=Path, default=DEFAULT_ACTIVE_ACTION_PATH)
+    action_collect.add_argument(
+        "--ontology-output", type=Path, default=DEFAULT_ACTION_ONTOLOGY_PATH
+    )
+    action_collect.set_defaults(handler=_collect_actions)
+
+    action_baseline = subparsers.add_parser(
+        "action-baseline",
+        help="score chronological action-family and adaptive-horizon priors",
+    )
+    action_baseline.add_argument("--input", type=Path, default=DEFAULT_ACTION_HISTORY_PATH)
+    action_baseline.add_argument("--train-fraction", type=float, default=0.8)
+    action_baseline.add_argument("--prior-strength", type=float, default=8)
+    action_baseline.add_argument("--include-signal-markets", action="store_true")
+    action_baseline.add_argument("--output", type=Path, default=DEFAULT_ACTION_BASELINE_PATH)
+    action_baseline.set_defaults(handler=_action_baseline)
+
+    action_slates = subparsers.add_parser(
+        "build-action-slates",
+        help="build adaptive-horizon next-major-action slates and specialist prompts",
+    )
+    action_slates.add_argument("--active", type=Path, default=DEFAULT_ACTIVE_ACTION_PATH)
+    action_slates.add_argument("--context", type=Path, default=DEFAULT_FORWARD_CONTEXT_PATH)
+    action_slates.add_argument(
+        "--graph-train",
+        type=Path,
+        default=Path("data/fireworks/v2/final-dialogue-train.jsonl"),
+    )
+    action_slates.add_argument(
+        "--graph-train-manifest",
+        type=Path,
+        default=Path("data/fireworks/v2/final-dialogue-train.manifest.jsonl"),
+    )
+    action_slates.add_argument(
+        "--graph-transcript-input",
+        type=Path,
+        action="append",
+        default=[DEFAULT_GOVINFO_CORPUS_PATH],
+    )
+    action_slates.add_argument("--graph-top-k", type=int, default=3)
+    action_slates.add_argument("--graph-lookback-days", type=int, default=3650)
+    action_slates.add_argument("--max-candidates-per-horizon", type=int, default=6)
+    action_slates.add_argument("--prompt-version", choices=("v1", "v2", "v3"), default="v3")
+    action_slates.add_argument("--allow-post-cutoff-markets-for-audit", action="store_true")
+    action_slates.add_argument("--allow-legacy-api-deadlines-for-audit", action="store_true")
+    action_slates.add_argument("--slates-output", type=Path, default=DEFAULT_ACTION_SLATES_PATH)
+    action_slates.add_argument("--prompts-output", type=Path, default=DEFAULT_ACTION_PROMPTS_PATH)
+    action_slates.set_defaults(handler=_build_action_slates)
+
+    action_experts = subparsers.add_parser(
+        "run-action-experts",
+        help="run the bounded Kimi specialist ensemble over action slates",
+    )
+    action_experts.add_argument("--input", type=Path, default=DEFAULT_ACTION_PROMPTS_PATH)
+    action_experts.add_argument("--model", default=DEFAULT_MODEL)
+    action_experts.add_argument("--max-tokens", type=int, default=700)
+    action_experts.add_argument("--limit", type=int)
+    action_experts.add_argument(
+        "--service-tier", choices=("standard", "priority"), default="standard"
+    )
+    action_experts.add_argument(
+        "--baseline-report", type=Path, default=DEFAULT_ACTION_BASELINE_PATH
+    )
+    action_experts.add_argument(
+        "--predictions-output", type=Path, default=DEFAULT_ACTION_PREDICTIONS_PATH
+    )
+    action_experts.add_argument(
+        "--report-output", type=Path, default=DEFAULT_ACTION_EXPERT_REPORT_PATH
+    )
+    action_experts.set_defaults(handler=_run_action_experts)
+
+    action_aggregate = subparsers.add_parser(
+        "aggregate-action-experts",
+        help="pool specialist probability distributions into paper-only action forecasts",
+    )
+    action_aggregate.add_argument("--slates", type=Path, default=DEFAULT_ACTION_SLATES_PATH)
+    action_aggregate.add_argument("--prompts", type=Path, default=DEFAULT_ACTION_PROMPTS_PATH)
+    action_aggregate.add_argument(
+        "--predictions", type=Path, default=DEFAULT_ACTION_PREDICTIONS_PATH
+    )
+    action_aggregate.add_argument("--minimum-experts", type=int, default=6)
+    action_aggregate.add_argument(
+        "--allow-legacy-unhashed-predictions-for-audit", action="store_true"
+    )
+    action_aggregate.add_argument("--allow-invalid-inputs-for-audit", action="store_true")
+    action_aggregate.add_argument("--output", type=Path, default=DEFAULT_ACTION_FORECASTS_PATH)
+    action_aggregate.set_defaults(handler=_aggregate_action_experts)
+
     paper_baseline = subparsers.add_parser(
         "paper-baseline", help="forecast open markets from resolved phrase history"
     )
@@ -760,9 +1033,7 @@ def build_parser() -> argparse.ArgumentParser:
     paper_evaluate = subparsers.add_parser(
         "paper-evaluate", help="score paper forecasts after their markets resolve"
     )
-    paper_evaluate.add_argument(
-        "--forecasts", type=Path, default=DEFAULT_PAPER_BASELINE_PATH
-    )
+    paper_evaluate.add_argument("--forecasts", type=Path, default=DEFAULT_PAPER_BASELINE_PATH)
     paper_evaluate.add_argument("--resolved", type=Path, default=DEFAULT_MARKETS_PATH)
     paper_evaluate.add_argument("--output", type=Path, default=DEFAULT_PAPER_REPORT_PATH)
     paper_evaluate.set_defaults(handler=_paper_evaluate)
@@ -917,7 +1188,9 @@ def build_parser() -> argparse.ArgumentParser:
             "extra dialogue trains only before the frozen cutoff and becomes auxiliary eval after it"
         ),
     )
-    final_dialogue.add_argument("--output-directory", type=Path, default=DEFAULT_FIREWORKS_DIRECTORY)
+    final_dialogue.add_argument(
+        "--output-directory", type=Path, default=DEFAULT_FIREWORKS_DIRECTORY
+    )
     final_dialogue.add_argument("--current-train-fraction", type=float, default=0.75)
     final_dialogue.add_argument("--max-answer-words", type=int, default=160)
     final_dialogue.set_defaults(handler=_export_current_holdout_sft)
@@ -970,7 +1243,9 @@ def build_parser() -> argparse.ArgumentParser:
     fireworks_eval.add_argument("--model", default=DEFAULT_MODEL)
     fireworks_eval.add_argument("--limit", type=int, default=100)
     fireworks_eval.add_argument("--max-tokens", type=int, default=160)
-    fireworks_eval.add_argument("--service-tier", choices=("standard", "priority"), default="priority")
+    fireworks_eval.add_argument(
+        "--service-tier", choices=("standard", "priority"), default="priority"
+    )
     fireworks_eval.add_argument(
         "--predictions-output",
         type=Path,
@@ -1027,9 +1302,7 @@ def build_parser() -> argparse.ArgumentParser:
     train_model.add_argument("--output-model-id", default="trump-dialogue-qwen3-8b-v1")
     train_model.add_argument("--job-id", default="trump-dialogue-qwen3-8b-v1")
     train_model.add_argument("--epochs", type=int, default=2)
-    train_model.add_argument(
-        "--base-model", default="accounts/fireworks/models/qwen3-8b"
-    )
+    train_model.add_argument("--base-model", default="accounts/fireworks/models/qwen3-8b")
     train_model.set_defaults(handler=_fireworks_train)
 
     training_job = subparsers.add_parser(
@@ -1201,6 +1474,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> None:
+    package_logger = logging.getLogger("predict_trump")
+    if not package_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+        package_logger.addHandler(handler)
+    package_logger.setLevel(logging.INFO)
+    package_logger.propagate = False
     parser = build_parser()
     args = parser.parse_args(argv)
     handler: Any = args.handler

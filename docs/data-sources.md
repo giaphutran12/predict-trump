@@ -6,6 +6,22 @@ cannot be reconstructed.
 
 ## Use now
 
+### Polymarket public events and markets
+
+- **Role:** learn the action taxonomy, discover currently traded questions, preserve resolution
+  wording, and compare paper probabilities with public market prices.
+- **Sources:** [market discovery](https://docs.polymarket.com/market-data/discover-markets),
+  [markets and events](https://docs.polymarket.com/concepts/markets-events), and
+  [resolution](https://docs.polymarket.com/concepts/resolution).
+- **Contract:** the event groups related markets; each binary question resolves independently
+  unless the event is explicitly negative-risk. Resolution rules, source, deadline, and edge cases
+  are authoritative. A dated deadline in the rule overrides the child market API field, which in
+  turn overrides the parent event's broad end date.
+- **Cutoff rule:** `observed_at` for the market snapshot must be no later than the forecast context
+  cutoff. Prices or volumes captured later are future information and the slate is rejected.
+- **Limits:** the API corpus reflects what traders chose to list. It is a market-compatible action
+  ontology, not a complete theory of presidential behavior.
+
 ### Official White House video and captions
 
 - **Role:** current Trump monologues, event metadata, and audio for reporter-to-Trump diarization.
@@ -44,6 +60,17 @@ cannot be reconstructed.
   engagement totals as historical features.
 
 ## Context feeds, not response labels
+
+### Stanford self-report grounded agents
+
+- **Role:** methodological precedent for a full person-specific context packet and held-out
+  behavioral evaluation without requiring a separate fine-tune for every person.
+- **Sources:** [current paper](https://arxiv.org/abs/2411.10109),
+  [Stanford overview](https://hai.stanford.edu/policy/simulating-human-behavior-with-ai-agents),
+  and [generative agents repository](https://github.com/StanfordHCI/genagents).
+- **Limits:** reported percentages are normalized against a participant's own retest consistency
+  on surveys, personality scales, economic games, and experiments. They do not measure future
+  geopolitical action accuracy and are not imported as a performance claim here.
 
 ### GDELT
 
