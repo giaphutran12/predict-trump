@@ -28,21 +28,31 @@ against the $100 hard cap. No real-money trading path exists in the repository.
 The action collector inspected 1,500 public Polymarket events at
 `2026-08-12T11:00:34.209684+00:00`. It recognized 9,898 direct Trump-action and behavioral-signal
 markets, including 9,361 resolved rows across 11 families. The primary benchmark excludes speech
-content and social-post markets, leaving 1,626 resolved major-action questions. Its evaluation
-split keeps whole events together and cuts at 2025-12-31.
+content and social-post markets, leaving 1,626 resolved major-action questions. Its outer
+evaluation split keeps whole events together and cuts at 2025-12-31.
+
+The original static split was not safe at forecast time. For 157 of the 560 evaluation contracts,
+at least one label in the nominal training split had not closed when the target contract opened.
+The replacement benchmark reconstructs history for every target independently. It admits a label
+only when `market_closed_at <= market_opened_at`, then keeps the latest 100 resolved events. That
+window was selected on a 219-row development slice inside the outer training period. Outer-holdout
+labels never enter another outer-holdout forecast, even after they close. The frozen outer holdout
+was evaluated once after the method and tests were fixed.
 
 | Forecast | Future rows | Brier score | Log loss | Accuracy |
 |---|---:|---:|---:|---:|
 | Coin flip | 560 | 0.2500 | 0.6931 | 0.2214 |
-| Training-set climatology | 560 | **0.1724** | **0.5287** | **0.7786** |
-| Action-family prior | 560 | 0.1838 | 0.5681 | 0.7607 |
-| Action family plus deadline bucket | 560 | 0.1776 | 0.5532 | **0.7786** |
+| Cutoff-safe 100-event climatology | 560 | **0.1770** | **0.5416** | 0.7786 |
+| Cutoff-safe action-family prior | 560 | 0.1919 | 0.5983 | 0.7625 |
+| Cutoff-safe action family plus deadline bucket | 560 | 0.1867 | 0.5882 | **0.7821** |
 
-Both promotion gates fail because neither action-family forecast beats climatology. On the broader
-9,361-row diagnostic that includes word and post markets, family prior did improve Brier from
-0.2303 to 0.2219. That result describes behavioral signal markets and is not transferred to the
-major-action product. Adaptive horizons remain useful for selecting when to forecast, but are not
-credited with calibration lift.
+Both promotion gates fail because neither cutoff-safe action-family forecast beats cutoff-safe
+climatology. The old static metrics, 0.1724 climatology, 0.1838 action family, and 0.1776 family plus
+horizon, remain in the machine-readable report under `legacy_static_metrics_not_for_promotion` for
+audit only. On the broader 9,361-row diagnostic that includes word and post markets, family prior
+improved Brier from 0.2303 to 0.2219. That result describes behavioral signal markets and is not
+transferred to the major-action product. Adaptive horizons remain useful for selecting when to
+forecast, but are not credited with calibration lift.
 
 ## First forward action forecast
 

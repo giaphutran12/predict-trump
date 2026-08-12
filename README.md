@@ -12,11 +12,14 @@ in [the results report](docs/results.md).
 ## Current verdict
 
 The action ontology is useful for organizing evidence; its probability baseline did not clear the
-major-action gate. On 1,626 resolved major-action questions, the future-split action-family Brier
-score was 0.1838 versus 0.1724 for plain training climatology. Family plus deadline bucket scored
-0.1776, also worse than climatology. The earlier apparent lift, 0.2219 versus 0.2303, came from a
-broader corpus dominated by speech-word markets. Those markets remain behavioral signals, but they
-are not promotion evidence for the primary product.
+major-action gate. The earlier static future split was not forecast-time safe: 157 of 560 future
+contracts opened before at least one label in the nominal training split was actually known. The
+replacement benchmark admits a historical label only when `market_closed_at <= market_opened_at`
+for the target contract and uses the latest 100 resolved events. On the same 560 contracts,
+cutoff-safe climatology scored 0.1770 Brier, action family scored 0.1919, and family plus deadline
+bucket scored 0.1867. Both promotion gates still fail. The earlier apparent lift on 9,361 rows came
+from a corpus dominated by speech-word markets and is not promotion evidence for the primary
+product.
 
 The first frozen action snapshot produced one 7-day slate and one 30-day slate. Both legacy v1
 distributions selected `no_major_action`, which means none of the listed candidates, not that Trump

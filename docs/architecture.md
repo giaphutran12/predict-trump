@@ -78,9 +78,14 @@ relationship history are supporting signals.
 
 The system must pass each rung before a paid expansion:
 
-1. Major-action-family Brier score against a train-climatology prior on later whole events. Speech
+1. Major-action-family Brier score against cutoff-safe climatology on later whole events. For each
+   target contract, a historical label is eligible only after its actual `market_closed_at` and
+   only when that timestamp is no later than the target's `market_opened_at`. The default benchmark
+   uses the latest 100 resolved events from the outer training period only. The report is versioned
+   as `trump-action-baseline-v2`; older or incomplete receipts cannot unlock paid inference. Speech
    and post markets may be analyzed separately but cannot promote the major-action system.
-2. Any proposed horizon probability feature against both action family and climatology.
+2. Any proposed horizon probability feature against both cutoff-safe action family and
+   cutoff-safe climatology on the identical contracts and history window.
 3. Complete independent candidate forecasts with valid evidence citations.
 4. Forward Brier and log loss after the frozen action slate resolves.
 5. Incremental value over the market probability on identical questions.
