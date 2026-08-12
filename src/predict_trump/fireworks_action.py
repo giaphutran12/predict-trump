@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from .action_forecasting import _prompt_sha256
+from .action_forecasting import ACTION_EXPERT_PROMPT_VERSIONS, _prompt_sha256
 from .budget import BudgetPolicy, finalize_spend, reserve_spend
 from .fireworks import load_local_environment
 from .fireworks_inference import (
@@ -28,6 +28,10 @@ def _validate_action_expert_records(records: list[dict[str, Any]]) -> None:
     for row in records:
         slate_id = str(row.get("slate_id") or "")
         expert_id = str(row.get("expert_id") or "")
+        if row.get("prompt_version") not in ACTION_EXPERT_PROMPT_VERSIONS:
+            raise ValueError(
+                f"action expert prompt has an invalid version for {slate_id}/{expert_id}"
+            )
         if row.get("input_cutoff_safe") is not True:
             logger.error(
                 "action expert inference blocked because prompt input is not cutoff-safe slate=%s "
@@ -36,6 +40,14 @@ def _validate_action_expert_records(records: list[dict[str, Any]]) -> None:
                 expert_id,
             )
             raise RuntimeError("action expert inference requires cutoff-safe prompt inputs")
+        if row.get("input_deadline_semantics_valid") is not True:
+            logger.error(
+                "action expert inference blocked because deadline semantics are invalid slate=%s "
+                "expert=%s",
+                slate_id,
+                expert_id,
+            )
+            raise RuntimeError("action expert inference requires valid deadline semantics")
         messages = row.get("messages")
         if not isinstance(messages, list):
             raise TypeError(f"action expert prompt has no messages for {slate_id}/{expert_id}")
@@ -117,7 +129,9 @@ def run_action_experts(
     service_tier: str = DEFAULT_SERVICE_TIER,
     baseline_report_path: Path = Path("artifacts/action-baseline.json"),
 ) -> dict[str, Any]:
-    selected = records[:limit] if limit else records
+    if limit is not None and limit <= 0:
+        raise ValueError("limit must be positive")
+    selected = records[:limit] if limit is not None else records
     if not selected:
         raise ValueError("at least one action expert prompt is required")
     _validate_action_expert_records(selected)
@@ -226,7 +240,7 @@ def run_action_experts(
             service_tier,
             model,
         )
-        receipt = finalize_spend(
+        finalize_spend(
             reservation,
             actual_usd=actual_usd,
             units={"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens},

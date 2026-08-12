@@ -249,6 +249,7 @@ def _build_action_slates(args: argparse.Namespace) -> None:
         context,
         max_candidates_per_horizon=args.max_candidates_per_horizon,
         allow_post_cutoff_markets_for_audit=args.allow_post_cutoff_markets_for_audit,
+        allow_legacy_api_deadlines_for_audit=args.allow_legacy_api_deadlines_for_audit,
     )
     selected_market_ids = {
         str(candidate["market_id"]) for slate in draft_slates for candidate in slate["candidates"]
@@ -263,6 +264,7 @@ def _build_action_slates(args: argparse.Namespace) -> None:
         relationship_evidence=relationship_evidence,
         max_candidates_per_horizon=args.max_candidates_per_horizon,
         allow_post_cutoff_markets_for_audit=args.allow_post_cutoff_markets_for_audit,
+        allow_legacy_api_deadlines_for_audit=args.allow_legacy_api_deadlines_for_audit,
     )
     prompts = build_expert_prompt_records(slates, prompt_version=args.prompt_version)
     slate_count = write_jsonl(args.slates_output, slates)
@@ -975,6 +977,7 @@ def build_parser() -> argparse.ArgumentParser:
     action_slates.add_argument("--max-candidates-per-horizon", type=int, default=6)
     action_slates.add_argument("--prompt-version", choices=("v1", "v2", "v3"), default="v3")
     action_slates.add_argument("--allow-post-cutoff-markets-for-audit", action="store_true")
+    action_slates.add_argument("--allow-legacy-api-deadlines-for-audit", action="store_true")
     action_slates.add_argument("--slates-output", type=Path, default=DEFAULT_ACTION_SLATES_PATH)
     action_slates.add_argument("--prompts-output", type=Path, default=DEFAULT_ACTION_PROMPTS_PATH)
     action_slates.set_defaults(handler=_build_action_slates)

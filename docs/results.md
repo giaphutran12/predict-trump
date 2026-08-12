@@ -56,10 +56,11 @@ result would damage the paper trail; no repeat or paid expansion is justified.
 A later cutoff audit found two additional invalidators. The market snapshot was observed at
 `2026-08-12T11:00:34.209684+00:00`, about 14 hours after the stated context cutoff, and the legacy
 prediction rows did not record prompt hashes at request time. Parent-event deadlines had also been
-preferred over child-market deadlines, which could omit valid near-term candidates. The stored
+preferred over child-market deadlines, and API timestamps did not honor ET deadlines stated in the
+rules. Either error could omit or close candidates at the wrong time. The stored
 reports now say `valid_forward_forecast=false` and `observe_invalid_audit_only`. Future code prefers
-child deadlines, rejects post-cutoff market snapshots, and verifies each response against the exact
-prompt SHA-256 before aggregation.
+rule-derived deadlines, then child deadlines, rejects post-cutoff market snapshots, and verifies
+each response against the exact prompt SHA-256 before aggregation.
 
 | Invalid legacy horizon | Highest-probability v1 output | First-action probability | Independent market reference |
 |---|---|---:|---|

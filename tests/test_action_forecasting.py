@@ -4,6 +4,7 @@ import pytest
 
 from predict_trump.action_forecasting import (
     EXPERTS,
+    _prediction_payload,
     adaptive_horizon,
     aggregate_expert_predictions,
     build_action_ontology,
@@ -13,7 +14,11 @@ from predict_trump.action_forecasting import (
     evaluate_action_baseline,
     normalize_action_events,
 )
-from predict_trump.fireworks_action import _require_offline_gate, _validate_action_expert_records
+from predict_trump.fireworks_action import (
+    _require_offline_gate,
+    _validate_action_expert_records,
+    run_action_experts,
+)
 
 
 def _market(
@@ -95,6 +100,9 @@ def test_action_market_uses_child_market_deadline_before_parent_event_deadline()
         closed=False,
         end="2026-08-31T00:00:00Z",
     )
+    market["description"] = (
+        'Resolves "Yes" through August 31, 2026, 11:59 PM ET. Otherwise resolves "No".'
+    )
     event = _event("parent", market, end="2026-12-31T00:00:00Z")
 
     _, opened, _ = normalize_action_events(
@@ -102,7 +110,9 @@ def test_action_market_uses_child_market_deadline_before_parent_event_deadline()
         observed_at=datetime(2026, 8, 12, tzinfo=UTC),
     )
 
-    assert opened[0]["event_ends_at"] == "2026-08-31T00:00:00Z"
+    assert opened[0]["event_ends_at"] == "2026-09-01T03:59:00+00:00"
+    assert opened[0]["market_api_ends_at"] == "2026-08-31T00:00:00Z"
+    assert opened[0]["deadline_source"] == "resolution_rules_et"
     assert opened[0]["horizon_bucket"] == "beyond_30_days"
 
 
@@ -124,6 +134,13 @@ def test_adaptive_horizon_shortens_when_a_hot_event_is_imminent() -> None:
     assert imminent["basis"] == "evidence_urgency"
     assert month["bucket"] == "next_30_days"
 
+    expired = adaptive_horizon(
+        cutoff=cutoff,
+        deadline="2026-08-12T11:00:00+00:00",
+    )
+    assert expired["bucket"] == "expired"
+    assert expired["hours"] == -1
+
 
 def test_action_ontology_and_baseline_are_chronological() -> None:
     rows = []
@@ -143,9 +160,12 @@ def test_action_ontology_and_baseline_are_chronological() -> None:
         rows.append(row)
 
     ontology = build_action_ontology(rows)
+    empty_ontology = build_action_ontology([])
     report = evaluate_action_baseline(rows, train_fraction=0.8)
 
     assert ontology["markets"] == 10
+    assert empty_ontology["markets"] == 0
+    assert empty_ontology["families"] == {}
     assert set(ontology["families"]) == {"diplomacy", "executive_policy"}
     assert report["evaluation_scope"] == "major_action_markets_only"
     assert report["resolved_rows"] == 10
@@ -287,7 +307,7 @@ def test_expert_aggregation_preserves_one_distribution_and_no_action() -> None:
                 "market_yes_probability": 0.4,
             },
         ],
-        "input_audit": {"cutoff_safe": True},
+        "input_audit": {"cutoff_safe": True, "deadline_semantics_valid": True},
     }
     prompts = [
         row
@@ -306,6 +326,7 @@ def test_expert_aggregation_preserves_one_distribution_and_no_action() -> None:
             ),
             "confidence": 0.8,
             "prompt_sha256": prompt_hashes["behavioral_memory"],
+            "prompt_version": "v2",
         },
         {
             "slate_id": "slate:one",
@@ -313,6 +334,7 @@ def test_expert_aggregation_preserves_one_distribution_and_no_action() -> None:
             "distribution": {"action:one": 0.2, "action:two": 0.4, "no_major_action": 0.4},
             "confidence": 1,
             "prompt_sha256": prompt_hashes["market_calibration"],
+            "prompt_version": "v2",
         },
     ]
 
@@ -351,7 +373,7 @@ def test_independent_market_probabilities_are_not_forced_to_sum_to_one() -> None
                 "market_yes_probability": 0.2,
             },
         ],
-        "input_audit": {"cutoff_safe": True},
+        "input_audit": {"cutoff_safe": True, "deadline_semantics_valid": True},
     }
     prompts = [
         row
@@ -369,6 +391,7 @@ def test_independent_market_probabilities_are_not_forced_to_sum_to_one() -> None
                 '"none_of_listed_actions_probability":0.1}'
             ),
             "prompt_sha256": prompt_hashes["behavioral_memory"],
+            "prompt_version": "v3",
         },
         {
             "slate_id": "slate:independent",
@@ -379,6 +402,7 @@ def test_independent_market_probabilities_are_not_forced_to_sum_to_one() -> None
                 '"none_of_listed_actions_probability":0.2}'
             ),
             "prompt_sha256": prompt_hashes["market_calibration"],
+            "prompt_version": "v3",
         },
     ]
 
@@ -397,7 +421,7 @@ def test_aggregation_rejects_prompt_hash_drift() -> None:
         "horizon": "next_7_days",
         "outcome_ids": ["action:one", "no_major_action"],
         "candidates": [],
-        "input_audit": {"cutoff_safe": True},
+        "input_audit": {"cutoff_safe": True, "deadline_semantics_valid": True},
     }
     prompts = [
         row
@@ -415,6 +439,59 @@ def test_aggregation_rejects_prompt_hash_drift() -> None:
 
     with pytest.raises(ValueError, match="prompt hash mismatch"):
         aggregate_expert_predictions([slate], prompts, predictions, minimum_experts=1)
+
+
+def test_v3_aggregation_rejects_legacy_shape_and_missing_none_probability() -> None:
+    slate = {
+        "slate_id": "slate:v3",
+        "horizon": "next_7_days",
+        "outcome_ids": ["action:one", "no_major_action"],
+        "candidates": [],
+        "input_audit": {"cutoff_safe": True, "deadline_semantics_valid": True},
+    }
+    prompt = next(
+        row
+        for row in build_expert_prompt_records([slate], prompt_version="v3")
+        if row["expert_id"] == "behavioral_memory"
+    )
+    base = {
+        "slate_id": "slate:v3",
+        "expert_id": "behavioral_memory",
+        "prompt_sha256": prompt["prompt_sha256"],
+        "prompt_version": "v3",
+    }
+    legacy = {
+        **base,
+        "distribution": {"action:one": 0.5, "no_major_action": 0.5},
+    }
+    missing_none = {
+        **base,
+        "prediction": (
+            '{"slate_id":"slate:v3","expert_id":"behavioral_memory",'
+            '"candidate_probabilities":{"action:one":0.5}}'
+        ),
+    }
+
+    with pytest.raises(ValueError, match="legacy probability contract"):
+        aggregate_expert_predictions([slate], [prompt], [legacy], minimum_experts=1)
+    with pytest.raises(ValueError, match="omitted none_of_listed_actions_probability"):
+        aggregate_expert_predictions([slate], [prompt], [missing_none], minimum_experts=1)
+
+
+def test_prediction_payload_keeps_model_confidence_over_request_metadata() -> None:
+    payload = _prediction_payload(
+        {
+            "slate_id": "slate:confidence",
+            "expert_id": "behavioral_memory",
+            "confidence": 0.1,
+            "prediction": (
+                '{"slate_id":"slate:confidence","expert_id":"behavioral_memory",'
+                '"confidence":0.8,"probabilities":{}}'
+            ),
+        }
+    )
+
+    assert payload["confidence"] == 0.8
 
 
 def test_paid_action_experts_fail_closed_without_a_passing_offline_gate(tmp_path) -> None:
@@ -446,7 +523,7 @@ def test_paid_action_experts_reject_unsafe_or_mutated_prompts() -> None:
         "horizon": "next_7_days",
         "outcome_ids": ["action:one", "no_major_action"],
         "candidates": [],
-        "input_audit": {"cutoff_safe": True},
+        "input_audit": {"cutoff_safe": True, "deadline_semantics_valid": True},
     }
     safe = build_expert_prompt_records([safe_slate])[:1]
     unsafe = [{**safe[0], "input_cutoff_safe": False}]
@@ -457,3 +534,13 @@ def test_paid_action_experts_reject_unsafe_or_mutated_prompts() -> None:
         _validate_action_expert_records(unsafe)
     with pytest.raises(RuntimeError, match="exact prompt SHA-256"):
         _validate_action_expert_records(mutated)
+
+
+def test_paid_action_expert_limit_must_be_positive(tmp_path) -> None:
+    with pytest.raises(ValueError, match="limit must be positive"):
+        run_action_experts(
+            [{}],
+            predictions_output=tmp_path / "predictions.jsonl",
+            report_output=tmp_path / "report.json",
+            limit=0,
+        )

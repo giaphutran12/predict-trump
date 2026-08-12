@@ -15,7 +15,8 @@ cannot be reconstructed.
   [resolution](https://docs.polymarket.com/concepts/resolution).
 - **Contract:** the event groups related markets; each binary question resolves independently
   unless the event is explicitly negative-risk. Resolution rules, source, deadline, and edge cases
-  are authoritative. A child market's deadline overrides the parent event's broad end date.
+  are authoritative. A dated deadline in the rule overrides the child market API field, which in
+  turn overrides the parent event's broad end date.
 - **Cutoff rule:** `observed_at` for the market snapshot must be no later than the forecast context
   cutoff. Prices or volumes captured later are future information and the slate is rejected.
 - **Limits:** the API corpus reflects what traders chose to list. It is a market-compatible action

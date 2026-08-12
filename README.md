@@ -119,8 +119,8 @@ aggregation fails closed rather than joining predictions to a different question
 The paid v1 run occurred before the major-only scope audit exposed the failed gate. It is retained
 as a paper research receipt, not justification for another paid run. `run-action-experts` now
 fails closed while `artifacts/action-baseline.json` reports that failed major-action gate.
-The two `--allow-*-for-audit` flags exist only to reconstruct that invalid legacy receipt; normal
-forecast generation rejects post-cutoff markets and unhashed predictions.
+The audit-only `--allow-*-for-audit` flags exist only to reconstruct that invalid legacy receipt;
+normal forecast generation rejects post-cutoff markets and unhashed predictions.
 
 `export-current-holdout-sft` keeps the primary GovInfo holdout frozen and writes post-cutoff
 additional-source examples to `final-dialogue-auxiliary-eval.jsonl` for a separate robustness

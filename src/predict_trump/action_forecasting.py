@@ -9,6 +9,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from statistics import median
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from .evaluation import score_probabilities, split_by_event_time
 
@@ -176,6 +177,16 @@ _HOT_WORDS = re.compile(
     r"emergency|ultimatum|deadline|war|strike|attack)\b",
     re.IGNORECASE,
 )
+_ET_RULE_DEADLINE = re.compile(
+    r"\b(January|February|March|April|May|June|July|August|September|October|November|"
+    r"December)\s+(\d{1,2}),\s+(\d{4}),\s+(\d{1,2}):(\d{2})\s+(AM|PM)\s+ET\b",
+    re.IGNORECASE,
+)
+_SCHEDULED_ACTION_DATE = re.compile(
+    r"\bscheduled\s+for\s+(January|February|March|April|May|June|July|August|September|"
+    r"October|November|December)\s+(\d{1,2}),\s+(\d{4})\b",
+    re.IGNORECASE,
+)
 
 
 def _as_json_list(value: Any) -> list[Any]:
@@ -206,6 +217,29 @@ def _instant(value: Any) -> datetime | None:
     except ValueError:
         return None
     return (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).astimezone(UTC)
+
+
+def _resolution_rule_deadline(value: str) -> datetime | None:
+    deadlines = []
+    for match in _ET_RULE_DEADLINE.finditer(value):
+        local = datetime.strptime(
+            " ".join(match.groups()),
+            "%B %d %Y %I %M %p",
+        ).replace(tzinfo=ZoneInfo("America/New_York"))
+        deadlines.append(local.astimezone(UTC))
+    return max(deadlines) if deadlines else None
+
+
+def _scheduled_action_date(value: str) -> str | None:
+    match = _SCHEDULED_ACTION_DATE.search(value)
+    if match is None:
+        return None
+    return (
+        datetime.strptime(" ".join(match.groups()), "%B %d %Y")
+        .replace(tzinfo=UTC)
+        .date()
+        .isoformat()
+    )
 
 
 def _binary_resolution(market: dict[str, Any]) -> tuple[int | None, float | None]:
@@ -267,7 +301,14 @@ def adaptive_horizon(
     basis = "market_deadline"
     hours: float | None = None
     if deadline_at is not None:
-        hours = max(0.0, (deadline_at - cutoff).total_seconds() / 3600)
+        hours = (deadline_at - cutoff).total_seconds() / 3600
+        if hours <= 0:
+            return {
+                "bucket": "expired",
+                "hours": round(hours, 3),
+                "basis": basis,
+                "deadline_at": deadline_at.isoformat(),
+            }
     else:
         basis = "evidence_urgency"
         events = current_events or []
@@ -337,7 +378,10 @@ def normalize_action_market(
     if not bool(market.get("closed")) and not bool(market.get("active", True)):
         return None
     market_opened_at = market.get("startDate") or market.get("createdAt")
-    event_ends_at = market.get("endDate") or event.get("endDate") or market.get("closedTime")
+    market_api_ends_at = market.get("endDate") or event.get("endDate") or market.get("closedTime")
+    description = str(market.get("description") or event.get("description") or "").strip()
+    rule_deadline = _resolution_rule_deadline(description)
+    event_ends_at = rule_deadline.isoformat() if rule_deadline else market_api_ends_at
     opened = _instant(market_opened_at)
     ended = _instant(event_ends_at)
     lead_hours = (
@@ -349,7 +393,6 @@ def normalize_action_market(
         cutoff=opened or observed_at,
         deadline=event_ends_at,
     )
-    description = str(market.get("description") or event.get("description") or "").strip()
     return {
         "observed_at": observed_at.isoformat(),
         "status": status,
@@ -357,6 +400,9 @@ def normalize_action_market(
         "event_title": str(event.get("title") or "").strip(),
         "event_slug": str(event.get("slug") or "").strip(),
         "event_ends_at": event_ends_at,
+        "market_api_ends_at": market_api_ends_at,
+        "deadline_source": "resolution_rules_et" if rule_deadline else "polymarket_api",
+        "scheduled_action_date": _scheduled_action_date(description),
         "market_id": market_id,
         "market_slug": str(market.get("slug") or "").strip(),
         "market_question": question,
@@ -440,7 +486,15 @@ def normalize_action_events(
 
 def build_action_ontology(rows: list[dict[str, Any]]) -> dict[str, Any]:
     if not rows:
-        raise ValueError("at least one action market is required")
+        logger.info("built empty action ontology")
+        return {
+            "ontology_version": ACTION_ONTOLOGY_VERSION,
+            "markets": 0,
+            "events": 0,
+            "major_action_markets": 0,
+            "families": {},
+            "horizon_counts": {},
+        }
     family_rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
         family_rows[str(row["action_family"])].append(row)
@@ -592,6 +646,7 @@ def build_action_slates(
     relationship_evidence: dict[str, list[dict[str, Any]]] | None = None,
     max_candidates_per_horizon: int = 6,
     allow_post_cutoff_markets_for_audit: bool = False,
+    allow_legacy_api_deadlines_for_audit: bool = False,
 ) -> list[dict[str, Any]]:
     if max_candidates_per_horizon <= 0:
         raise ValueError("max_candidates_per_horizon must be positive")
@@ -617,19 +672,43 @@ def build_action_slates(
             rejected_market_snapshots += 1
             if not allow_post_cutoff_markets_for_audit:
                 continue
+        resolution_rules = str(market.get("resolution_rules") or "")
+        rule_deadline = _resolution_rule_deadline(resolution_rules)
+        api_deadline_raw = market.get("market_api_ends_at") or market.get("event_ends_at")
+        api_deadline = _instant(api_deadline_raw)
+        canonical_deadline = rule_deadline or _instant(market.get("event_ends_at")) or api_deadline
+        if canonical_deadline is None:
+            continue
+        deadline_mismatch = api_deadline is not None and api_deadline != canonical_deadline
+        horizon_deadline = (
+            api_deadline
+            if allow_legacy_api_deadlines_for_audit and api_deadline is not None
+            else canonical_deadline
+        )
         horizon = adaptive_horizon(
             cutoff=cutoff,
-            deadline=market.get("event_ends_at"),
+            deadline=horizon_deadline.isoformat(),
             current_events=current_events,
         )
-        if horizon["bucket"] == "beyond_30_days":
+        if horizon["bucket"] in {"expired", "beyond_30_days"}:
             continue
         key = str(market["action_key"])
         existing = by_horizon[horizon["bucket"]].get(key)
         if existing is None or float(market.get("volume_usd") or 0) > float(
             existing.get("volume_usd") or 0
         ):
-            by_horizon[horizon["bucket"]][key] = {**market, "adaptive_horizon": horizon}
+            by_horizon[horizon["bucket"]][key] = {
+                **market,
+                "adaptive_horizon": horizon,
+                "canonical_resolution_deadline_at": canonical_deadline.isoformat(),
+                "api_deadline_at": api_deadline_raw,
+                "legacy_horizon_deadline_at": (
+                    api_deadline_raw
+                    if allow_legacy_api_deadlines_for_audit and api_deadline is not None
+                    else canonical_deadline.isoformat()
+                ),
+                "deadline_mismatch": deadline_mismatch,
+            }
 
     evidence_events = [
         {
@@ -677,7 +756,17 @@ def build_action_slates(
                     "question": row.get("market_question"),
                     "action_family": row.get("action_family"),
                     "primary_expert": row.get("primary_expert"),
-                    "deadline_at": row.get("event_ends_at"),
+                    "deadline_at": row.get("canonical_resolution_deadline_at"),
+                    "api_deadline_at": row.get("api_deadline_at"),
+                    "legacy_horizon_deadline_at": row.get("legacy_horizon_deadline_at"),
+                    "deadline_source": (
+                        "resolution_rules_et"
+                        if _resolution_rule_deadline(str(row.get("resolution_rules") or ""))
+                        else str(row.get("deadline_source") or "polymarket_api")
+                    ),
+                    "scheduled_action_date": row.get("scheduled_action_date")
+                    or _scheduled_action_date(str(row.get("resolution_rules") or "")),
+                    "deadline_mismatch": bool(row.get("deadline_mismatch")),
                     "resolution_rules": row.get("resolution_rules"),
                     "market_yes_probability": row.get("market_yes_probability"),
                     "volume_usd": row.get("volume_usd"),
@@ -707,6 +796,11 @@ def build_action_slates(
         known_market_observed_times = [
             value for value in market_observed_times if value is not None
         ]
+        legacy_deadline_horizon_count = sum(
+            bool(candidate.get("deadline_mismatch"))
+            and candidate.get("legacy_horizon_deadline_at") != candidate.get("deadline_at")
+            for candidate in candidates
+        )
         slates.append(
             {
                 "slate_version": ACTION_SLATE_VERSION,
@@ -732,6 +826,8 @@ def build_action_slates(
                         if known_market_observed_times
                         else None
                     ),
+                    "deadline_semantics_valid": legacy_deadline_horizon_count == 0,
+                    "legacy_deadline_horizon_count": legacy_deadline_horizon_count,
                 },
                 "evidence": {
                     "current_events": evidence_events,
@@ -770,6 +866,16 @@ def build_expert_prompt_records(
                 prompt_slate.pop("input_audit", None)
                 for candidate in prompt_slate.get("candidates", []):
                     candidate.pop("market_observed_at", None)
+                    candidate["deadline_at"] = candidate.pop(
+                        "legacy_horizon_deadline_at", candidate.get("deadline_at")
+                    )
+                    for key in (
+                        "api_deadline_at",
+                        "deadline_source",
+                        "scheduled_action_date",
+                        "deadline_mismatch",
+                    ):
+                        candidate.pop(key, None)
                 for evidence in prompt_slate.get("evidence", {}).get("relationship_history", []):
                     evidence.pop("evidence_id", None)
             if prompt_version in {"v1", "v2"}:
@@ -834,6 +940,10 @@ def build_expert_prompt_records(
                     "prompt_sha256": prompt_sha256,
                     "input_cutoff_safe": (slate.get("input_audit") or {}).get("cutoff_safe")
                     is True,
+                    "input_deadline_semantics_valid": (slate.get("input_audit") or {}).get(
+                        "deadline_semantics_valid"
+                    )
+                    is True,
                     "messages": messages,
                 }
             )
@@ -870,10 +980,11 @@ def _prediction_payload(row: dict[str, Any]) -> dict[str, Any]:
         )
     return {
         **payload,
-        **row,
         "slate_id": requested_slate_id or payload.get("slate_id"),
         "expert_id": requested_expert_id or reported_expert_id,
         "reported_expert_id": reported_expert_id,
+        "prompt_sha256": row.get("prompt_sha256") or payload.get("prompt_sha256"),
+        "prompt_version": row.get("prompt_version") or payload.get("prompt_version"),
     }
 
 
@@ -924,14 +1035,47 @@ def aggregate_expert_predictions(
             raise ValueError(f"expert prediction prompt hash mismatch for {slate_id}/{expert_id}")
         else:
             prompt_verified_at_request = True
+        expected_prompt_version = str(prompt.get("prompt_version") or "")
+        prediction_prompt_version = str(payload.get("prompt_version") or "")
+        if not expected_prompt_version:
+            raise ValueError(f"expert prompt has no version for {slate_id}/{expert_id}")
+        if not prediction_prompt_version:
+            if not allow_legacy_unhashed_predictions_for_audit:
+                raise ValueError(
+                    f"expert prediction has no prompt version for {slate_id}/{expert_id}"
+                )
+            prompt_version_verified_at_request = False
+        elif prediction_prompt_version != expected_prompt_version:
+            raise ValueError(
+                f"expert prediction prompt version mismatch for {slate_id}/{expert_id}"
+            )
+        else:
+            prompt_version_verified_at_request = True
         expected = set(slate_by_id[slate_id]["outcome_ids"])
         candidate_probabilities = payload.get("candidate_probabilities")
+        if expected_prompt_version == "v3" and not isinstance(candidate_probabilities, dict):
+            raise ValueError(f"{expert_id} returned a legacy probability contract for {slate_id}")
+        if expected_prompt_version in {"v1", "v2"} and isinstance(candidate_probabilities, dict):
+            raise ValueError(
+                f"{expert_id} returned an independent probability contract for {slate_id}"
+            )
         if isinstance(candidate_probabilities, dict):
             expected_candidates = expected - {"no_major_action"}
             if set(candidate_probabilities) != expected_candidates:
                 raise ValueError(f"{expert_id} candidates do not match slate {slate_id}")
             numeric = {key: float(value) for key, value in candidate_probabilities.items()}
-            none_probability = float(payload.get("none_of_listed_actions_probability"))
+            raw_none_probability = payload.get("none_of_listed_actions_probability")
+            if raw_none_probability is None or isinstance(raw_none_probability, bool):
+                raise ValueError(
+                    f"{expert_id} omitted none_of_listed_actions_probability for {slate_id}"
+                )
+            parsed_none_probability = _as_float(raw_none_probability)
+            if parsed_none_probability is None:
+                raise ValueError(
+                    f"{expert_id} returned invalid none_of_listed_actions_probability for "
+                    f"{slate_id}"
+                )
+            none_probability = parsed_none_probability
             if any(not 0 <= value <= 1 for value in [*numeric.values(), none_probability]):
                 raise ValueError(f"{expert_id} returned invalid independent probabilities")
             probabilities = {**numeric, "no_major_action": none_probability}
@@ -979,6 +1123,7 @@ def aggregate_expert_predictions(
                 "probabilities": probabilities,
                 "probability_contract": probability_contract,
                 "prompt_verified_at_request": prompt_verified_at_request,
+                "prompt_version_verified_at_request": prompt_version_verified_at_request,
                 "cited_evidence_ids": cited_evidence_ids,
                 "invalid_evidence_ids": invalid_evidence_ids,
                 "evidence_validity": evidence_validity,
@@ -1001,7 +1146,8 @@ def aggregate_expert_predictions(
         probability_contract = next(iter(probability_contracts))
         input_audit = slate.get("input_audit") or {}
         cutoff_safe = input_audit.get("cutoff_safe") is True
-        if not cutoff_safe and not allow_invalid_inputs_for_audit:
+        deadline_semantics_valid = input_audit.get("deadline_semantics_valid") is True
+        if (not cutoff_safe or not deadline_semantics_valid) and not allow_invalid_inputs_for_audit:
             raise ValueError(f"slate {slate_id} failed its cutoff-safety audit")
         totals = {outcome_id: 0.0 for outcome_id in slate["outcome_ids"]}
         weights = 0.0
@@ -1078,7 +1224,16 @@ def aggregate_expert_predictions(
         max_market_gap = max(market_gaps, default=0.0)
         prompt_verified_count = sum(bool(row["prompt_verified_at_request"]) for row in expert_rows)
         legacy_unhashed_count = len(expert_rows) - prompt_verified_count
-        valid_forward_forecast = cutoff_safe and legacy_unhashed_count == 0
+        prompt_version_verified_count = sum(
+            bool(row["prompt_version_verified_at_request"]) for row in expert_rows
+        )
+        legacy_unversioned_count = len(expert_rows) - prompt_version_verified_count
+        valid_forward_forecast = (
+            cutoff_safe
+            and deadline_semantics_valid
+            and legacy_unhashed_count == 0
+            and legacy_unversioned_count == 0
+        )
         reports.append(
             {
                 "generated_at": datetime.now(UTC).isoformat(),
@@ -1102,7 +1257,9 @@ def aggregate_expert_predictions(
                 "prompt_audit": {
                     "verified_at_request_count": prompt_verified_count,
                     "legacy_unhashed_count": legacy_unhashed_count,
-                    "valid": legacy_unhashed_count == 0,
+                    "version_verified_at_request_count": prompt_version_verified_count,
+                    "legacy_unversioned_count": legacy_unversioned_count,
+                    "valid": legacy_unhashed_count == 0 and legacy_unversioned_count == 0,
                 },
                 "market_comparison": {
                     "comparable_contract": probability_contract

@@ -31,8 +31,9 @@ relationship history are supporting signals.
      takes no other meaningful action.
    - Changing the cutoff, horizon, or candidates changes the slate ID. Prompt version and SHA-256
      bind the probability contract, so old predictions cannot silently attach to a new question.
-   - Every market row needs an `observed_at` timestamp no later than the context cutoff. Child
-     market deadlines take precedence over broader parent-event deadlines.
+   - Every market row needs an `observed_at` timestamp no later than the context cutoff. A dated
+     deadline in the authoritative rule takes precedence, then the child market deadline, then the
+     broader parent-event deadline.
 4. **Context-first specialist ensemble**
    - Six roles receive the same frozen slate: behavioral memory, speech/social, executive policy,
      diplomacy/security, political/legal, and market calibration.
