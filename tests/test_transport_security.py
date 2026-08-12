@@ -59,7 +59,7 @@ def test_transport_rejects_mime_and_byte_cap() -> None:
 
     with (
         httpx.Client(transport=httpx.MockTransport(oversized)) as client,
-        pytest.raises(TransportPolicyError, match="decompressed"),
+        pytest.raises(TransportPolicyError, match="byte cap"),
     ):
         safe_get(
             client,
@@ -67,4 +67,24 @@ def test_transport_rejects_mime_and_byte_cap() -> None:
             allowed_hosts={"govinfo.gov"},
             accepted_mime={"application/json"},
             max_bytes=10,
+        )
+
+
+def test_transport_rejects_malformed_content_length() -> None:
+    def malformed(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json", "content-length": "not-a-number"},
+            content=b"{}",
+        )
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(malformed)) as client,
+        pytest.raises(TransportPolicyError, match="Content-Length"),
+    ):
+        safe_get(
+            client,
+            "https://govinfo.gov/data",
+            allowed_hosts={"govinfo.gov"},
+            accepted_mime={"application/json"},
         )

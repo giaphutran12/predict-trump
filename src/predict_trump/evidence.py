@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, time
 from pathlib import Path
@@ -8,7 +9,12 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .atomic_io import write_immutable_json, write_immutable_jsonl
-from .contracts import CUTOFF_POLICY_VERSION, SCHEMA_VERSION, canonical_sha256
+from .contracts import (
+    CUTOFF_POLICY_VERSION,
+    SCHEMA_VERSION,
+    UnknownSchemaVersionError,
+    canonical_sha256,
+)
 from .source_registry import SourceRegistry
 
 logger = logging.getLogger(__name__)
@@ -226,12 +232,26 @@ class EvidenceDocument:
     def from_dict(cls, value: dict[str, Any]) -> EvidenceDocument:
         version = value.get("schema_version")
         if version != SCHEMA_VERSION:
-            raise ValueError(f"UNKNOWN_SCHEMA_VERSION {version}")
+            raise UnknownSchemaVersionError(f"UNKNOWN_SCHEMA_VERSION {version}")
         fields = dict(value)
         fields.pop("schema_version", None)
         for name in ("allowed_roles", "speakers", "entities", "provenance"):
             if name in fields:
                 fields[name] = tuple(fields[name])
+        for name in (
+            "event_time",
+            "published_at",
+            "valid_from",
+            "valid_to",
+            "system_seen_from",
+            "system_seen_to",
+            "public_available_at",
+            "project_ingested_at",
+            "retrieved_at",
+            "corrected_at",
+        ):
+            if fields.get(name) is not None:
+                fields[name] = instant_text(parse_instant(fields[name], field_name=name))
         return cls(**fields)
 
     def to_dict(self) -> dict[str, Any]:
@@ -273,7 +293,8 @@ def write_evidence_artifact(
             raise ValueError(f"duplicate document_version_id {document.document_version_id}")
         seen_versions.add(document.document_version_id)
         policy = registry.require(document.source_id)
-        policy.require_role("trainable_context", includes_text=bool(document.text))
+        for role in document.allowed_roles:
+            policy.require_role(role, includes_text=bool(document.text))
         if not set(document.allowed_roles).issubset(policy.allowed_roles):
             raise ValueError(f"{document.source_id} evidence roles exceed registry policy")
     artifact_hash, row_count = write_immutable_jsonl(
@@ -284,7 +305,7 @@ def write_evidence_artifact(
         "evidence_schema_version": SCHEMA_VERSION,
         "cutoff_policy_version": CUTOFF_POLICY_VERSION,
         "run_id": run_id,
-        "artifact_path": str(artifact_path.resolve()),
+        "artifact_path": os.path.relpath(artifact_path.resolve(), manifest_path.parent.resolve()),
         "artifact_sha256": artifact_hash,
         "row_count": row_count,
         "registry_hash": registry.registry_hash,

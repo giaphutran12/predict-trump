@@ -24,7 +24,7 @@ from .archive import (
     enrich_archive_dates,
 )
 from .context_sensitivity import context_sensitivity_report
-from .contracts import OperatorError, terminal_receipt
+from .contracts import OperatorError, UnknownSchemaVersionError, terminal_receipt
 from .current_dialogue import build_current_dialogue_corpus, transcribe_gaggles
 from .dialogue import export_current_holdout_sft, export_dialogue_sft
 from .elevenlabs import transcribe_with_diarization
@@ -1556,16 +1556,10 @@ def main(argv: list[str] | None = None) -> None:
         if getattr(args, "output_json", False):
             print(json.dumps(receipt, sort_keys=True))
         raise SystemExit(130) from None
-    except (FileNotFoundError, TypeError, ValueError) as error:
+    except UnknownSchemaVersionError as error:
         if getattr(args, "debug", False):
             raise
-        error_code = (
-            "UNKNOWN_SCHEMA_VERSION"
-            if "UNKNOWN_SCHEMA_VERSION" in str(error)
-            else "INVALID_CONFIGURATION"
-        )
-        exit_code = 5 if error_code == "UNKNOWN_SCHEMA_VERSION" else 2
-        package_logger.error("%s cause=%s", error_code, str(error))
+        package_logger.error("UNKNOWN_SCHEMA_VERSION cause=%s", str(error))
         if getattr(args, "output_json", False):
             print(
                 json.dumps(
@@ -1573,7 +1567,7 @@ def main(argv: list[str] | None = None) -> None:
                         run_id=None,
                         status="failed",
                         receipt_path=None,
-                        error_code=error_code,
+                        error_code="UNKNOWN_SCHEMA_VERSION",
                         retryable=False,
                         next_command="predict-trump doctor",
                         details={"cause": str(error)},
@@ -1582,7 +1576,28 @@ def main(argv: list[str] | None = None) -> None:
                     sort_keys=True,
                 )
             )
-        raise SystemExit(exit_code) from None
+        raise SystemExit(5) from None
+    except (FileNotFoundError, TypeError, ValueError) as error:
+        if getattr(args, "debug", False):
+            raise
+        package_logger.error("INVALID_CONFIGURATION cause=%s", str(error))
+        if getattr(args, "output_json", False):
+            print(
+                json.dumps(
+                    terminal_receipt(
+                        run_id=None,
+                        status="failed",
+                        receipt_path=None,
+                        error_code="INVALID_CONFIGURATION",
+                        retryable=False,
+                        next_command="predict-trump doctor",
+                        details={"cause": str(error)},
+                    ),
+                    ensure_ascii=False,
+                    sort_keys=True,
+                )
+            )
+        raise SystemExit(2) from None
     if isinstance(result, dict):
         human_output = result.pop("_human_output", None)
         if human_output is not None and not getattr(args, "output_json", False):

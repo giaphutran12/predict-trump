@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from predict_trump.atomic_io import atomic_write_bytes, single_writer_lock, write_immutable_json
-from predict_trump.contracts import OperatorError
+from predict_trump.contracts import OperatorError, terminal_receipt
 
 
 def test_atomic_write_does_not_commit_when_replace_fails(
@@ -75,3 +75,13 @@ def test_same_run_recovers_stale_dead_process_lock(tmp_path: Path) -> None:
         assert lock.exists()
 
     assert not lock.exists()
+
+
+def test_terminal_receipt_rejects_reserved_detail_keys() -> None:
+    with pytest.raises(ValueError, match="reserved keys"):
+        terminal_receipt(
+            run_id="real-run",
+            status="complete",
+            receipt_path=None,
+            details={"run_id": "spoofed-run"},
+        )

@@ -5,29 +5,57 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .atomic_io import read_jsonl, write_immutable_json, write_immutable_jsonl
+from .atomic_io import read_jsonl, write_immutable_json
 from .contracts import OperatorError, canonical_sha256, sha256_bytes
-from .evidence import EvidenceDocument
+from .evidence import EvidenceDocument, write_evidence_artifact
+from .source_registry import SourceRegistry
 
 
-def detect_artifact_schema(path: Path) -> str:
-    first = next(read_jsonl(path), None)
-    if first is None:
-        return "empty"
-    if first.get("schema_version") == "2.0":
+def _row_schema(row: dict[str, Any], *, path: Path, row_number: int) -> str:
+    if row.get("schema_version") == "2.0":
+        EvidenceDocument.from_dict(row)
         return "evidence-v2"
-    if first.get("source") == "govinfo_compilation_of_presidential_documents" and first.get(
-        "turns"
+    turns = row.get("turns")
+    if (
+        row.get("source") == "govinfo_compilation_of_presidential_documents"
+        and str(row.get("package_id") or "").strip()
+        and isinstance(turns, list)
+        and bool(turns)
+        and all(
+            isinstance(turn, dict)
+            and str(turn.get("speaker") or "").strip()
+            and str(turn.get("text") or "").strip()
+            for turn in turns
+        )
     ):
         return "legacy-govinfo-dialogue-v1"
     raise OperatorError(
         error_code="UNKNOWN_SCHEMA_VERSION",
-        problem=f"artifact schema is unknown for {path}",
-        cause="the first row does not match a supported v1 or v2 golden shape",
+        problem=f"artifact row schema is unknown for {path}",
+        cause=f"row {row_number} does not match a supported v1 or v2 golden shape",
         fix="retain the original and add an explicit reader before migration",
         exit_code=5,
         receipt_path=path,
     )
+
+
+def detect_artifact_schema(path: Path) -> str:
+    rows = list(read_jsonl(path))
+    if not rows:
+        return "empty"
+    schemas = {
+        _row_schema(row, path=path, row_number=index) for index, row in enumerate(rows, start=1)
+    }
+    if len(schemas) != 1:
+        raise OperatorError(
+            error_code="MIXED_SCHEMA",
+            problem=f"artifact contains mixed schemas at {path}",
+            cause=f"detected schemas: {', '.join(sorted(schemas))}",
+            fix="split the source artifact by schema before migration",
+            exit_code=5,
+            receipt_path=path,
+        )
+    return schemas.pop()
 
 
 def migration_check(path: Path) -> dict[str, Any]:
@@ -80,26 +108,41 @@ def _upcast_govinfo(row: dict[str, Any], *, migrated_at: str) -> EvidenceDocumen
     )
 
 
-def migration_apply(*, source: Path, destination: Path, receipt_path: Path) -> dict[str, Any]:
+def migration_apply(
+    *,
+    source: Path,
+    destination: Path,
+    receipt_path: Path,
+    registry: SourceRegistry,
+) -> dict[str, Any]:
     check = migration_check(source)
-    if check["source_schema"] == "evidence-v2":
+    if check["source_schema"] != "legacy-govinfo-dialogue-v1":
         raise OperatorError(
             error_code="MIGRATION_NOT_REQUIRED",
-            problem="artifact is already evidence v2",
-            cause="migration would only duplicate the same schema",
-            fix="use artifacts inspect instead",
+            problem=f"artifact schema cannot be migrated: {check['source_schema']}",
+            cause="only legacy GovInfo dialogue v1 is supported",
+            fix="provide a legacy GovInfo dialogue v1 artifact",
             exit_code=2,
             receipt_path=source,
         )
     migrated_at = datetime.now(UTC).isoformat()
     documents = [_upcast_govinfo(row, migrated_at=migrated_at) for row in read_jsonl(source)]
-    output_hash, count = write_immutable_jsonl(destination, (item.to_dict() for item in documents))
+    manifest_path = destination.with_suffix(".manifest.json")
+    manifest = write_evidence_artifact(
+        documents=documents,
+        artifact_path=destination,
+        manifest_path=manifest_path,
+        registry=registry,
+        run_id=f"migration-{check['source_sha256'][:16]}",
+    )
     receipt = {
         **check,
         "migration_schema_version": "v1-to-v2-receipt-v1",
         "destination_path": str(destination),
-        "destination_sha256": output_hash,
-        "destination_rows": count,
+        "destination_sha256": manifest["artifact_sha256"],
+        "destination_rows": manifest["row_count"],
+        "manifest_path": str(manifest_path),
+        "manifest_hash": manifest["manifest_hash"],
         "original_retained": True,
         "rollback": f"continue selecting {source}",
     }

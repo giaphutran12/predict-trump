@@ -1,7 +1,11 @@
+import json
+from pathlib import Path
+
 from predict_trump.context_ablation import (
     SparseModelConstitution,
     run_matched_sparse_ablation,
 )
+from predict_trump.evidence import parse_instant
 from predict_trump.temporal_retrieval import RetrievalDocument
 
 
@@ -132,3 +136,19 @@ def test_unresolved_targets_are_counted_bounded_and_excluded_from_proper_scores(
     assert coverage["unresolved_bounds"]["best_case_brier_delta"] is not None
     assert [row["condition_id"] for row in report["rows"]] == ["condition-1"]
     assert [row["condition_id"] for row in report["unresolved_rows"]] == ["condition-2"]
+    assert report["research_gate"]["sufficient_sample"] is False
+    assert report["research_gate"]["passed"] is False
+
+
+def test_demo_negative_labels_finalize_at_or_after_decision_boundary() -> None:
+    fixture = json.loads(
+        Path("src/predict_trump/fixtures/ablation.json").read_text(encoding="utf-8")
+    )
+    targets = {target["condition_id"]: target for target in fixture["targets"]}
+
+    for outcome in fixture["outcomes"]:
+        if outcome["outcome_value"] == 0:
+            target = targets[outcome["condition_id"]]
+            assert parse_instant(
+                outcome["finalized_at"], field_name="finalized_at"
+            ) >= parse_instant(target["decision_boundary"], field_name="decision_boundary")

@@ -14,7 +14,12 @@ import httpx
 
 from .action_forecasting import ACTION_ONTOLOGY_VERSION, classify_action_question
 from .atomic_io import atomic_write_json, single_writer_lock, write_immutable_json
-from .contracts import OperatorError, canonical_sha256, terminal_receipt
+from .contracts import (
+    OperatorError,
+    UnknownSchemaVersionError,
+    canonical_sha256,
+    terminal_receipt,
+)
 from .evidence import parse_instant
 
 logger = logging.getLogger(__name__)
@@ -130,17 +135,21 @@ def enumerate_active_targets(
     *,
     first_observed_at: str,
     page_size: int = 100,
+    max_pages: int = 10_000,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    if page_size <= 0:
-        raise ValueError("page_size must be positive")
+    if page_size <= 0 or max_pages <= 0:
+        raise ValueError("page_size and max_pages must be positive")
     offset = 0
     raw: dict[str, dict[str, Any]] = {}
     cursor_chain: list[dict[str, int]] = []
     while True:
+        if len(cursor_chain) >= max_pages:
+            raise ValueError(f"active-market pagination exceeded {max_pages} pages")
         page = fetch_page(offset, page_size)
         if not isinstance(page, list):
             raise TypeError("active-market page must be a list")
         cursor_chain.append({"offset": offset, "count": len(page)})
+        before_count = len(raw)
         for market in page:
             if not isinstance(market, dict):
                 continue
@@ -148,9 +157,16 @@ def enumerate_active_targets(
                 market.get("conditionId") or market.get("condition_id") or ""
             ).strip()
             if condition_id:
+                prior = raw.get(condition_id)
+                if prior is not None and canonical_sha256(prior) != canonical_sha256(market):
+                    raise ValueError(
+                        f"active-market pages conflict for condition_id {condition_id}"
+                    )
                 raw[condition_id] = market
         if len(page) < page_size:
             break
+        if len(raw) == before_count:
+            raise ValueError("active-market pagination made no progress")
         offset += page_size
     targets = [
         target
@@ -205,13 +221,7 @@ def authoritative_outcome(
     observed = parse_instant(observed_at, field_name="outcome_observed_at")
     if observed < finalized:
         raise ValueError("outcome cannot be observed before authoritative finalization")
-    resolution_host = httpx.URL(resolution_source_url).host
-    if resolution_host not in AUTHORITATIVE_OUTCOME_HOSTS or not resolution_snapshot_sha256:
-        raise ValueError("authoritative resolution URL and snapshot hash are required")
-    if len(resolution_snapshot_sha256) != 64 or any(
-        character not in string.hexdigits for character in resolution_snapshot_sha256
-    ):
-        raise ValueError("resolution snapshot hash must be hexadecimal SHA-256")
+    _validate_resolution_provenance(resolution_source_url, resolution_snapshot_sha256)
     return {
         "outcome_schema_version": "target-outcome-v1",
         "target_version_id": target["target_version_id"],
@@ -225,6 +235,20 @@ def authoritative_outcome(
         "outcome_observed_at": observed.isoformat().replace("+00:00", "Z"),
         "trainable_at_field": "finalized_at",
     }
+
+
+def _validate_resolution_provenance(url: str, snapshot_hash: str) -> None:
+    parsed = httpx.URL(url)
+    if (
+        parsed.scheme != "https"
+        or parsed.userinfo
+        or parsed.host not in AUTHORITATIVE_OUTCOME_HOSTS
+    ):
+        raise ValueError("authoritative outcome requires an HTTPS resolution source")
+    if len(snapshot_hash) != 64 or any(
+        character not in string.hexdigits for character in snapshot_hash
+    ):
+        raise ValueError("authoritative outcome requires a SHA-256 resolution snapshot")
 
 
 def eligible_outcomes(
@@ -249,17 +273,11 @@ def eligible_outcomes(
         if missing:
             raise ValueError(f"authoritative outcome missing fields: {', '.join(missing)}")
         if outcome["outcome_schema_version"] != "target-outcome-v1":
-            raise ValueError("UNKNOWN_SCHEMA_VERSION for target outcome")
+            raise UnknownSchemaVersionError("UNKNOWN_SCHEMA_VERSION for target outcome")
         if int(outcome["outcome_value"]) not in {0, 1}:
             raise ValueError("authoritative outcome value must be 0 or 1")
-        resolution_host = httpx.URL(str(outcome["resolution_source_url"])).host
-        if resolution_host not in AUTHORITATIVE_OUTCOME_HOSTS:
-            raise ValueError("authoritative outcome requires an HTTPS resolution source")
         snapshot_hash = str(outcome["resolution_snapshot_sha256"])
-        if len(snapshot_hash) != 64 or any(
-            character not in string.hexdigits for character in snapshot_hash
-        ):
-            raise ValueError("authoritative outcome requires a SHA-256 resolution snapshot")
+        _validate_resolution_provenance(str(outcome["resolution_source_url"]), snapshot_hash)
         finalized_at = outcome.get("finalized_at")
         finalized = parse_instant(str(finalized_at), field_name="finalized_at")
         observed = parse_instant(
@@ -376,8 +394,20 @@ class ShadowCohort:
 
     def init(self, *, manifest: dict[str, Any], constitution: dict[str, Any]) -> dict[str, Any]:
         self.root.mkdir(parents=True, exist_ok=True)
-        opened_at = str(manifest.get("opened_at") or datetime.now(UTC).isoformat())
-        opened = parse_instant(opened_at, field_name="opened_at")
+        if self.state_path.exists():
+            raise OperatorError(
+                error_code="COHORT_ALREADY_INITIALIZED",
+                problem="shadow cohort state already exists",
+                cause=f"state is already persisted at {self.state_path}",
+                fix="inspect cohort status or choose a new workspace",
+                exit_code=2,
+                receipt_path=self.state_path,
+            )
+        opened = parse_instant(
+            str(manifest.get("opened_at") or datetime.now(UTC).isoformat()),
+            field_name="opened_at",
+        )
+        opened_at = opened.isoformat().replace("+00:00", "Z")
         closes_at = opened + timedelta(days=int(constitution["cohort_duration_days"]))
         scoring_at = closes_at + timedelta(days=int(constitution["score_delay_days"]))
         state = {
@@ -537,14 +567,15 @@ class ShadowCohort:
         )
         discovery["target_manifest_hash"] = canonical_sha256(targets)
         snapshot_hash = canonical_sha256(rows)
-        price_snapshots, missing_price_count = _market_price_snapshot(rows, observed_at=snapshot_at)
+        price_snapshots, _ = _market_price_snapshot(rows, observed_at=snapshot_at)
         eligible_condition_ids = {str(target["condition_id"]) for target in targets}
-        price_snapshots = [
-            price
+        price_by_condition = {
+            str(price["condition_id"]): price
             for price in price_snapshots
             if str(price["condition_id"]) in eligible_condition_ids
-        ]
-        missing_price_count = len(eligible_condition_ids) - len(price_snapshots)
+        }
+        price_snapshots = [price_by_condition[key] for key in sorted(price_by_condition)]
+        missing_price_count = len(eligible_condition_ids - price_by_condition.keys())
         price_snapshot_hash = canonical_sha256(price_snapshots)
         timing = timing_receipt(
             scheduled_cutoff=scheduled_cutoff,
@@ -680,7 +711,17 @@ class ShadowCohort:
             path_value = poll.get("target_manifest_path")
             if not path_value:
                 continue
-            manifest = json.loads(Path(str(path_value)).read_text(encoding="utf-8"))
+            target_manifest_path = Path(str(path_value))
+            if not target_manifest_path.exists():
+                raise OperatorError(
+                    error_code="COHORT_ARTIFACT_MISSING",
+                    problem="a persisted poll is missing its target manifest",
+                    cause=f"target manifest does not exist at {target_manifest_path}",
+                    fix="restore the immutable manifest before recording outcomes",
+                    exit_code=5,
+                    receipt_path=target_manifest_path,
+                )
+            manifest = json.loads(target_manifest_path.read_text(encoding="utf-8"))
             target_version_ids.update(
                 str(target["target_version_id"]) for target in manifest.get("targets") or []
             )
@@ -777,7 +818,7 @@ class ShadowCohort:
             error_code="SCORED_COHORT_FORBIDDEN",
             problem="scored cohort enrollment is closed",
             cause=cause,
-            fix="retain shadow mode until Edward explicitly authorizes Release 2.5",
+            fix="retain shadow mode until the project owner authorizes Release 2.5",
             exit_code=3,
             retryable=False,
         )
@@ -786,10 +827,11 @@ class ShadowCohort:
 def fixture_status(path: Path) -> dict[str, Any]:
     status_path = path / "status.json" if path.is_dir() else path
     value = json.loads(status_path.read_text(encoding="utf-8"))
+    details = {key: item for key, item in value.items() if key != "status"}
     return terminal_receipt(
         run_id=value.get("cohort_id"),
         status=str(value.get("status") or "fixture"),
         receipt_path=status_path,
         next_command="predict-trump corpus demo",
-        details={**value, "read_only": True, "fixture": True},
+        details={**details, "read_only": True, "fixture": True},
     )

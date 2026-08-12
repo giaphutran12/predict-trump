@@ -27,6 +27,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/predict_trump"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"config/sources.toml" = "predict_trump/config/sources.toml"
+"config/evaluation.toml" = "predict_trump/config/evaluation.toml"
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import time
 from typing import Any
@@ -20,9 +21,17 @@ def _source_status(store: RunStore, source_id: str) -> dict[str, Any]:
     states = []
     if store.root.exists():
         for state_path in store.root.glob("*/state.json"):
-            import json
-
-            state = json.loads(state_path.read_text(encoding="utf-8"))
+            try:
+                state = json.loads(state_path.read_text(encoding="utf-8"))
+                if not isinstance(state, dict):
+                    raise TypeError("run state must be a JSON object")
+            except (OSError, TypeError, json.JSONDecodeError) as error:
+                logger.warning(
+                    "source_state_skipped run_id=%s reason_code=%s",
+                    state_path.parent.name,
+                    type(error).__name__,
+                )
+                continue
             if state.get("spec", {}).get("source_id") == source_id:
                 states.append(state)
     completed = [item for item in states if item.get("status") == "complete"]
@@ -31,17 +40,18 @@ def _source_status(store: RunStore, source_id: str) -> dict[str, Any]:
     ]
     latest = max(completed, key=lambda item: item.get("created_at", ""), default=None)
     current = max(incomplete, key=lambda item: item.get("created_at", ""), default=None)
+    terminal_details = latest.get("terminal_details") if latest else None
+    if not isinstance(terminal_details, dict):
+        terminal_details = {}
     return {
         "collection_status": (
             "incomplete" if current else "collected" if latest else "not_collected"
         ),
         "latest_successful_run": latest.get("run_id") if latest else None,
         "incomplete_run_id": current.get("run_id") if current else None,
-        "normalized_row_count": (
-            latest.get("terminal_details", {}).get("normalized_rows") if latest else None
-        ),
+        "normalized_row_count": (terminal_details.get("normalized_rows") if latest else None),
         "timestamp_completeness": (
-            latest.get("terminal_details", {}).get("timestamp_completeness") if latest else None
+            terminal_details.get("timestamp_completeness") if latest else None
         ),
     }
 

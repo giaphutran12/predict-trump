@@ -16,9 +16,9 @@ from .atomic_io import (
 )
 from .cli_common import (
     add_leaf_common_flags,
+    fixture_path,
     load_json_array,
     load_json_object,
-    project_root,
     registry_path,
     workspace,
 )
@@ -166,81 +166,100 @@ def _run_collection(
     lock_path = Path(spec.destination).parent / ".writer.lock"
     try:
         with single_writer_lock(lock_path, run_id):
-            for row in rows:
-                try:
-                    native_id = _source_native_id(spec.source_id, row)
-                except ValueError:
-                    failures.append(
-                        {"row_hash": canonical_sha256(row), "reason_code": "SCHEMA_DRIFT"}
-                    )
-                    logger.error(
-                        "source_row_rejected run_id=%s source_id=%s row_hash=%s reason_code=SCHEMA_DRIFT",
-                        run_id,
-                        spec.source_id,
-                        canonical_sha256(row),
-                    )
-                    continue
-                if native_id in completed_ids:
-                    continue
-                try:
-                    normalized = fixture_rows_to_evidence(
-                        spec.source_id,
-                        [row],
-                        observed_at=str(state["created_at"]),
-                    )[0]
-                except (TypeError, ValueError) as error:
-                    failures.append(
-                        {"row_hash": canonical_sha256(row), "reason_code": type(error).__name__}
-                    )
-                    logger.error(
-                        "source_row_rejected run_id=%s source_id=%s row_hash=%s reason_code=%s",
-                        run_id,
-                        spec.source_id,
-                        canonical_sha256(row),
-                        type(error).__name__,
-                    )
-                    continue
-                documents.append(normalized)
-                completed_ids.add(native_id)
-                processed_this_attempt += 1
+            checkpointed_count = len(documents)
+            last_native_id: str | None = None
+
+            def flush_checkpoint() -> None:
+                nonlocal checkpointed_count
+                if len(documents) == checkpointed_count or last_native_id is None:
+                    return
                 atomic_write_jsonl(partial_path, (item.to_dict() for item in documents))
                 store.checkpoint(
                     run_id,
-                    cursor=native_id,
+                    cursor=last_native_id,
                     completed_ids=sorted(completed_ids),
                     batch_count=len(completed_ids),
                 )
+                checkpointed_count = len(documents)
                 logger.info(
-                    "batch_completed run_id=%s source_id=%s batch_count=%d document_version_id=%s content_hash=%s",
+                    "batch_completed run_id=%s source_id=%s batch_count=%d last_native_id=%s",
                     run_id,
                     spec.source_id,
                     len(completed_ids),
-                    normalized.document_version_id,
-                    normalized.content_sha256,
+                    last_native_id,
                 )
-                if interrupt_after is not None and processed_this_attempt >= interrupt_after:
-                    receipt = store.finish(
-                        run_id,
-                        status="interrupted",
-                        error_code="INTERRUPTED",
-                        details={
-                            "normalized_rows": len(documents),
-                            "failure_count": len(failures),
-                            "checkpoint_path": str(partial_path),
-                        },
+
+            try:
+                for row in rows:
+                    try:
+                        native_id = _source_native_id(spec.source_id, row)
+                    except ValueError:
+                        failures.append(
+                            {"row_hash": canonical_sha256(row), "reason_code": "SCHEMA_DRIFT"}
+                        )
+                        logger.error(
+                            "source_row_rejected run_id=%s source_id=%s row_hash=%s reason_code=SCHEMA_DRIFT",
+                            run_id,
+                            spec.source_id,
+                            canonical_sha256(row),
+                        )
+                        continue
+                    if native_id in completed_ids:
+                        continue
+                    try:
+                        normalized = fixture_rows_to_evidence(
+                            spec.source_id,
+                            [row],
+                            observed_at=str(state["created_at"]),
+                        )[0]
+                    except (TypeError, ValueError) as error:
+                        failures.append(
+                            {"row_hash": canonical_sha256(row), "reason_code": type(error).__name__}
+                        )
+                        logger.error(
+                            "source_row_rejected run_id=%s source_id=%s row_hash=%s reason_code=%s",
+                            run_id,
+                            spec.source_id,
+                            canonical_sha256(row),
+                            type(error).__name__,
+                        )
+                        continue
+                    documents.append(normalized)
+                    completed_ids.add(native_id)
+                    last_native_id = native_id
+                    processed_this_attempt += 1
+                    should_interrupt = (
+                        interrupt_after is not None and processed_this_attempt >= interrupt_after
                     )
-                    raise OperatorError(
-                        error_code="INTERRUPTED",
-                        problem=f"run {run_id} was interrupted after a committed checkpoint",
-                        cause="the fixture interruption canary fired",
-                        fix=f"run predict-trump runs resume {run_id}",
-                        exit_code=130,
-                        status="interrupted",
-                        retryable=True,
-                        receipt_path=Path(str(receipt["receipt_path"])),
-                        run_id=run_id,
-                        next_command=f"predict-trump runs resume {run_id}",
-                    )
+                    if processed_this_attempt % 100 == 0 or should_interrupt:
+                        flush_checkpoint()
+                    if should_interrupt:
+                        receipt = store.finish(
+                            run_id,
+                            status="interrupted",
+                            error_code="INTERRUPTED",
+                            details={
+                                "normalized_rows": len(documents),
+                                "failure_count": len(failures),
+                                "checkpoint_path": str(partial_path),
+                            },
+                        )
+                        raise OperatorError(
+                            error_code="INTERRUPTED",
+                            problem=f"run {run_id} was interrupted after a committed checkpoint",
+                            cause="the fixture interruption canary fired",
+                            fix=f"run predict-trump runs resume {run_id}",
+                            exit_code=130,
+                            status="interrupted",
+                            retryable=True,
+                            receipt_path=Path(str(receipt["receipt_path"])),
+                            run_id=run_id,
+                            next_command=f"predict-trump runs resume {run_id}",
+                        )
+            except KeyboardInterrupt:
+                flush_checkpoint()
+                raise
+            flush_checkpoint()
             if not failures:
                 artifact_path = Path(spec.destination)
                 manifest_path = artifact_path.with_suffix(".manifest.json")
@@ -443,7 +462,7 @@ def normalize_fixture(args: argparse.Namespace) -> dict[str, Any]:
         status="complete",
         receipt_path=args.manifest_output,
         next_command=f"predict-trump corpus verify --manifest {args.manifest_output}",
-        details=manifest,
+        details={key: value for key, value in manifest.items() if key != "run_id"},
     )
 
 
@@ -478,7 +497,6 @@ def corpus_demo(args: argparse.Namespace) -> dict[str, Any]:
     started = time.monotonic()
     root = workspace(args)
     registry = SourceRegistry.load(registry_path(args))
-    fixture_root = project_root() / "src" / "predict_trump" / "fixtures"
     observed_at = "2026-08-12T12:00:00Z"
     documents = []
     for source_id, filename in (
@@ -488,7 +506,7 @@ def corpus_demo(args: argparse.Namespace) -> dict[str, Any]:
         documents.extend(
             fixture_rows_to_evidence(
                 source_id,
-                load_json_array(fixture_root / filename),
+                load_json_array(fixture_path(filename)),
                 observed_at=observed_at,
             )
         )
@@ -515,7 +533,7 @@ def corpus_demo(args: argparse.Namespace) -> dict[str, Any]:
         system_time=observed_at,
         corpus_manifest_hash=str(manifest["manifest_hash"]),
     )
-    ablation_fixture = load_json_object(fixture_root / "ablation.json")
+    ablation_fixture = load_json_object(fixture_path("ablation.json"))
     for target in ablation_fixture["targets"]:
         target["system_cutoff"] = observed_at
     retrieval_documents = [
@@ -531,6 +549,10 @@ def corpus_demo(args: argparse.Namespace) -> dict[str, Any]:
             content_sha256=item.content_sha256,
             public_available_at=item.public_available_at,
             project_ingested_at=item.project_ingested_at,
+            valid_from=item.valid_from,
+            valid_to=item.valid_to,
+            system_seen_from=item.system_seen_from,
+            system_seen_to=item.system_seen_to,
         )
         for item in documents
     ]
@@ -594,12 +616,17 @@ def migrate_check_handler(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def migrate_apply_handler(args: argparse.Namespace) -> dict[str, Any]:
-    result = migration_apply(source=args.input, destination=args.output, receipt_path=args.receipt)
+    result = migration_apply(
+        source=args.input,
+        destination=args.output,
+        receipt_path=args.receipt,
+        registry=SourceRegistry.load(registry_path(args)),
+    )
     return terminal_receipt(
         run_id=None,
         status="complete",
         receipt_path=args.receipt,
-        next_command=f"predict-trump artifacts inspect {args.output}",
+        next_command=f"predict-trump corpus verify --manifest {result['manifest_path']}",
         details=result,
     )
 

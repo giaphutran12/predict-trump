@@ -24,6 +24,19 @@ def _manifest(path: Path) -> dict[str, Any]:
             exit_code=5,
             receipt_path=path,
         )
+    expected_hash = str(value.get("manifest_hash") or "")
+    unhashed = dict(value)
+    unhashed.pop("manifest_hash", None)
+    actual_hash = canonical_sha256(unhashed)
+    if not expected_hash or expected_hash != actual_hash:
+        raise OperatorError(
+            error_code="HASH_MISMATCH",
+            problem=f"evidence manifest content hash failed for {path}",
+            cause=f"expected {expected_hash or '<missing>'} but computed {actual_hash}",
+            fix="restore the immutable manifest that matches its embedded hash",
+            exit_code=5,
+            receipt_path=path,
+        )
     return value
 
 

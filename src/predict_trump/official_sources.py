@@ -6,6 +6,7 @@ import logging
 import os
 import re
 from datetime import UTC, datetime
+from datetime import date as calendar_date
 from typing import Any
 
 import httpx
@@ -25,14 +26,26 @@ def _plain_text(value: str) -> str:
     return _SPACE.sub(" ", html.unescape(_HTML_TAG.sub(" ", value))).strip()
 
 
+def _validate_date_range(start_date: str, end_date: str) -> None:
+    try:
+        start = calendar_date.fromisoformat(start_date)
+        end = calendar_date.fromisoformat(end_date)
+    except ValueError as error:
+        raise ValueError("official-source dates must use YYYY-MM-DD") from error
+    if start > end:
+        raise ValueError("official-source start date cannot be later than end date")
+
+
 def discover_govinfo_cpd_packages(
     start_date: str,
     end_date: str,
     *,
     page_size: int = 1000,
+    max_pages: int = 10_000,
     client: httpx.Client | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    if not 1 <= page_size <= 1000:
+    _validate_date_range(start_date, end_date)
+    if not 1 <= page_size <= 1000 or max_pages <= 0:
         raise ValueError("page_size must be between 1 and 1000")
     owns_client = client is None
     http = client or httpx.Client(timeout=120)
@@ -56,8 +69,15 @@ def discover_govinfo_cpd_packages(
     }
     packages: dict[str, dict[str, Any]] = {}
     cursor_chain: list[str] = []
+    visited_urls: set[str] = set()
     try:
         while url:
+            if len(cursor_chain) >= max_pages:
+                raise ValueError(f"GovInfo discovery exceeded {max_pages} pages")
+            url = validate_public_https_url(url, allowed_hosts={"api.govinfo.gov"})
+            if url in visited_urls:
+                raise ValueError("GovInfo discovery repeated a pagination cursor")
+            visited_urls.add(url)
             response = http.get(
                 url,
                 params=params,
@@ -76,7 +96,6 @@ def discover_govinfo_cpd_packages(
             if not next_page:
                 break
             url = str(next_page)
-            validate_public_https_url(url, allowed_hosts={"api.govinfo.gov"})
             params = None
     finally:
         if owns_client:
@@ -139,28 +158,33 @@ def discover_federal_register_documents(
     end_date: str,
     *,
     per_page: int = 1000,
+    max_pages: int = 10_000,
     client: httpx.Client | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    if not 1 <= per_page <= 1000:
+    _validate_date_range(start_date, end_date)
+    if not 1 <= per_page <= 1000 or max_pages <= 0:
         raise ValueError("per_page must be between 1 and 1000")
+    validate_public_https_url(FEDERAL_REGISTER_API, allowed_hosts={"federalregister.gov"})
     owns_client = client is None
     http = client or httpx.Client(timeout=120)
     page = 1
+    url = FEDERAL_REGISTER_API
+    params: dict[str, Any] | None = {
+        "conditions[president]": "donald-trump",
+        "conditions[publication_date][gte]": start_date,
+        "conditions[publication_date][lte]": end_date,
+        "order": "oldest",
+        "per_page": per_page,
+        "page": page,
+    }
     rows: dict[str, dict[str, Any]] = {}
     pages: list[int] = []
+    visited_next_pages: set[str] = set()
     try:
         while True:
-            response = http.get(
-                FEDERAL_REGISTER_API,
-                params={
-                    "conditions[president]": "donald-trump",
-                    "conditions[publication_date][gte]": start_date,
-                    "conditions[publication_date][lte]": end_date,
-                    "order": "oldest",
-                    "per_page": per_page,
-                    "page": page,
-                },
-            )
+            if page > max_pages:
+                raise ValueError(f"Federal Register discovery exceeded {max_pages} pages")
+            response = http.get(url, params=params)
             response.raise_for_status()
             payload = require_json_object(response)
             results = payload.get("results") or []
@@ -173,8 +197,15 @@ def discover_federal_register_documents(
             next_page_url = payload.get("next_page_url")
             if not next_page_url:
                 break
-            validate_public_https_url(str(next_page_url), allowed_hosts={"federalregister.gov"})
+            next_page = validate_public_https_url(
+                str(next_page_url), allowed_hosts={"federalregister.gov"}
+            )
+            if next_page in visited_next_pages:
+                raise ValueError("Federal Register discovery repeated a pagination cursor")
+            visited_next_pages.add(next_page)
             page += 1
+            url = next_page
+            params = None
     finally:
         if owns_client:
             http.close()

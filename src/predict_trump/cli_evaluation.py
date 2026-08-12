@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .atomic_io import atomic_write_json, read_jsonl
-from .cli_common import add_leaf_common_flags, load_json_object
+from .cli_common import add_leaf_common_flags, load_json_object, workspace
 from .context_ablation import SparseModelConstitution, run_matched_sparse_ablation
 from .contracts import terminal_receipt
 from .evidence import EvidenceDocument
@@ -56,6 +56,10 @@ def evaluation_ablate(args: argparse.Namespace) -> dict[str, Any]:
                     content_sha256=item.content_sha256,
                     public_available_at=item.public_available_at,
                     project_ingested_at=item.project_ingested_at,
+                    valid_from=item.valid_from,
+                    valid_to=item.valid_to,
+                    system_seen_from=item.system_seen_from,
+                    system_seen_to=item.system_seen_to,
                 )
             )
         else:
@@ -71,7 +75,9 @@ def evaluation_ablate(args: argparse.Namespace) -> dict[str, Any]:
         lookback_days=int(manifest.get("lookback_days") or 3650),
         constitution=model,
     )
-    output = args.output or Path(str(manifest.get("output") or "artifacts/context-ablation.json"))
+    output = args.output or workspace(args) / str(
+        manifest.get("output") or "artifacts/context-ablation.json"
+    )
     atomic_write_json(output, report)
     return terminal_receipt(
         run_id=report["report_hash"][:20],

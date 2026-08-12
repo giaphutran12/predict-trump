@@ -23,6 +23,22 @@ def test_live_govinfo_discovery_fails_closed_without_api_key(
     assert caught.value.error_code == "MISSING_CREDENTIAL"
 
 
+def test_official_source_discovery_rejects_bad_dates_before_request() -> None:
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(500)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        for discover in (discover_govinfo_cpd_packages, discover_federal_register_documents):
+            with pytest.raises(ValueError, match="YYYY-MM-DD"):
+                discover("2026/01/01", "2026-01-02", client=client)
+            with pytest.raises(ValueError, match="later"):
+                discover("2026-01-03", "2026-01-02", client=client)
+    assert requests == []
+
+
 def test_federal_register_discovery_paginates_and_sorts() -> None:
     requests = []
 
@@ -52,6 +68,23 @@ def test_federal_register_discovery_paginates_and_sorts() -> None:
     assert [row["document_number"] for row in rows] == ["A", "B"]
     assert receipt["page_chain"] == [1, 2]
     assert requests[0].url.params["conditions[president]"] == "donald-trump"
+
+
+def test_federal_register_discovery_bounds_repeated_pagination() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "results": [],
+                "next_page_url": "https://www.federalregister.gov/api/v1/presidential-documents.json?page=2",
+            },
+        )
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(ValueError, match="repeated"),
+    ):
+        discover_federal_register_documents("2026-01-01", "2026-01-02", client=client, max_pages=3)
 
 
 def test_federal_register_normalization_has_action_timestamps_and_hashes() -> None:

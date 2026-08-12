@@ -9,7 +9,7 @@ Sorted JSONL and hash-bound manifests are authoritative. SQLite is a disposable 
 | `artifacts/runs/RUN_ID/state.json` | Resume checkpoint and terminal-attempt ledger. | Atomic mutable state. |
 | `artifacts/runs/RUN_ID/receipt-NNN-STATUS.json` | One terminal receipt per attempt. | Immutable. |
 | `artifacts/cohorts/shadow-v1/` | Isolated market snapshots, target manifests, timing receipts, and optional model freeze. | Immutable polls plus atomic state. |
-| `artifacts/demo/evidence.sqlite3` | Rebuildable bitemporal index. | Disposable. |
+| `artifacts/demo/evidence-first.sqlite`, `artifacts/demo/evidence-second.sqlite` | Rebuildable bitemporal indexes produced by the demo. | Disposable. |
 | `artifacts/demo/receipt.json` | Offline end-to-end proof and hashes. | Atomic final receipt. |
 | `artifacts/migrations/` | Before and after hashes and non-destructive migration receipts. | Immutable. |
 

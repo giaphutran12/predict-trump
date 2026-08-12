@@ -133,6 +133,43 @@ def test_evidence_v2_cutoff_is_inclusive_and_requires_system_availability() -> N
     ] == ["v2"]
 
 
+def test_evidence_v2_retrieval_applies_valid_and_system_intervals() -> None:
+    document = RetrievalDocument(
+        document_id="corrected-v2",
+        source="govinfo_cpd",
+        source_url=None,
+        published_at="2026-01-01T00:00:00Z",
+        public_available_at="2026-01-01T00:00:00Z",
+        project_ingested_at="2026-01-02T00:00:00Z",
+        valid_from="2026-01-03T00:00:00Z",
+        valid_to="2026-01-05T00:00:00Z",
+        system_seen_from="2026-01-04T00:00:00Z",
+        system_seen_to="2026-01-06T00:00:00Z",
+        text="tariff policy correction",
+        display_text="Correction",
+    )
+    index = TemporalBM25Index([document])
+
+    assert (
+        index.search("tariff", cutoff="2026-01-02T00:00:00Z", system_time="2026-01-04T00:00:00Z")
+        == []
+    )
+    assert [
+        row.document_id
+        for _, row in index.search(
+            "tariff", cutoff="2026-01-03T00:00:00Z", system_time="2026-01-04T00:00:00Z"
+        )
+    ] == ["corrected-v2"]
+    assert (
+        index.search("tariff", cutoff="2026-01-05T00:00:00Z", system_time="2026-01-04T00:00:00Z")
+        == []
+    )
+    assert (
+        index.search("tariff", cutoff="2026-01-04T00:00:00Z", system_time="2026-01-06T00:00:00Z")
+        == []
+    )
+
+
 def test_target_aware_filter_rejects_resolution_and_post_decision_action() -> None:
     documents = [
         RetrievalDocument(
@@ -165,6 +202,15 @@ def test_target_aware_filter_rejects_resolution_and_post_decision_action() -> No
             display_text="Post-decision action",
         ),
         RetrievalDocument(
+            document_id="post-decision-without-event-time",
+            source="federal_register_presidential_documents",
+            source_url=None,
+            published_at="2026-01-06T00:00:00Z",
+            document_type="official_action",
+            text="tariff order published",
+            display_text="Post-decision publication",
+        ),
+        RetrievalDocument(
             document_id="safe",
             source="govinfo_cpd",
             source_url=None,
@@ -185,7 +231,7 @@ def test_target_aware_filter_rejects_resolution_and_post_decision_action() -> No
 
     assert [row.document_id for _, row in results] == ["safe"]
     assert receipt["excluded_by_reason"] == {
-        "POST_DECISION_OFFICIAL_ACTION": 1,
+        "POST_DECISION_OFFICIAL_ACTION": 2,
         "SEMANTIC_OUTCOME_SUMMARY": 1,
         "TARGET_RESOLUTION_EVIDENCE": 1,
     }

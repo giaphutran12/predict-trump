@@ -66,7 +66,7 @@ def freeze_model(args: argparse.Namespace) -> dict[str, Any]:
         status="complete",
         receipt_path=result["path"],
         next_command=None,
-        details=result,
+        details={"freeze": result},
     )
 
 
@@ -91,7 +91,7 @@ def scored_open(args: argparse.Namespace) -> dict[str, Any]:
         error_code="SCORED_COHORT_FORBIDDEN",
         problem="scored cohort enrollment is outside this release",
         cause="T0 through T5 authorize shadow collection only",
-        fix="retain the shadow cohort until Edward explicitly authorizes Release 2.5",
+        fix="retain the shadow cohort until the project owner authorizes Release 2.5",
         exit_code=3,
         retryable=False,
     )

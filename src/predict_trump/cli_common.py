@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -11,11 +12,22 @@ def project_root() -> Path:
 
 
 def default_registry_path() -> Path:
-    return project_root() / "config" / "sources.toml"
+    packaged = resources.files("predict_trump").joinpath("config", "sources.toml")
+    return Path(str(packaged)) if packaged.is_file() else project_root() / "config" / "sources.toml"
 
 
 def default_constitution_path() -> Path:
-    return project_root() / "config" / "evaluation.toml"
+    packaged = resources.files("predict_trump").joinpath("config", "evaluation.toml")
+    return (
+        Path(str(packaged)) if packaged.is_file() else project_root() / "config" / "evaluation.toml"
+    )
+
+
+def fixture_path(filename: str) -> Path:
+    packaged = resources.files("predict_trump").joinpath("fixtures", filename)
+    if not packaged.is_file():
+        raise FileNotFoundError(f"bundled fixture is missing: {filename}")
+    return Path(str(packaged))
 
 
 def add_leaf_common_flags(parser: argparse.ArgumentParser) -> None:

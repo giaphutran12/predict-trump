@@ -27,44 +27,44 @@
       "target_version_id": "demo-target-3",
       "logical_proposition_id": "demo-logical-3",
       "evaluation_cluster_id": "demo-cluster-3",
-      "question": "Will Trump issue a personnel memorandum by January 18?",
+      "question": "Will Trump issue a personnel memorandum by January 22?",
       "action_family": "personnel_clemency",
       "horizon_bucket": "next_7_days",
-      "forecast_cutoff": "2026-01-11T00:00:00Z",
-      "decision_boundary": "2026-01-18T00:00:00Z"
+      "forecast_cutoff": "2026-01-15T00:00:00Z",
+      "decision_boundary": "2026-01-22T00:00:00Z"
     },
     {
       "condition_id": "demo-condition-4",
       "target_version_id": "demo-target-4",
       "logical_proposition_id": "demo-logical-4",
       "evaluation_cluster_id": "demo-cluster-4",
-      "question": "Will Trump announce a trade negotiation by January 21?",
+      "question": "Will Trump announce a trade negotiation by January 25?",
       "action_family": "announcement",
       "horizon_bucket": "next_7_days",
-      "forecast_cutoff": "2026-01-14T00:00:00Z",
-      "decision_boundary": "2026-01-21T00:00:00Z"
+      "forecast_cutoff": "2026-01-18T00:00:00Z",
+      "decision_boundary": "2026-01-25T00:00:00Z"
     },
     {
       "condition_id": "demo-condition-5",
       "target_version_id": "demo-target-5",
       "logical_proposition_id": "demo-logical-5",
       "evaluation_cluster_id": "demo-cluster-5",
-      "question": "Will Trump sign an executive order by January 24?",
+      "question": "Will Trump sign an executive order by February 2?",
       "action_family": "executive_policy",
       "horizon_bucket": "next_7_days",
-      "forecast_cutoff": "2026-01-17T00:00:00Z",
-      "decision_boundary": "2026-01-24T00:00:00Z"
+      "forecast_cutoff": "2026-01-26T00:00:00Z",
+      "decision_boundary": "2026-02-02T00:00:00Z"
     },
     {
       "condition_id": "demo-condition-6",
       "target_version_id": "demo-target-6",
       "logical_proposition_id": "demo-logical-6",
       "evaluation_cluster_id": "demo-cluster-6",
-      "question": "Will Trump meet a foreign leader by January 28?",
+      "question": "Will Trump meet a foreign leader by February 5?",
       "action_family": "diplomacy",
       "horizon_bucket": "next_7_days",
-      "forecast_cutoff": "2026-01-21T00:00:00Z",
-      "decision_boundary": "2026-01-28T00:00:00Z"
+      "forecast_cutoff": "2026-01-29T00:00:00Z",
+      "decision_boundary": "2026-02-05T00:00:00Z"
     }
   ],
   "outcomes": [
@@ -83,62 +83,62 @@
     {
       "condition_id": "demo-condition-2",
       "outcome_value": 0,
-      "finalized_at": "2026-01-08T00:00:00Z",
+      "finalized_at": "2026-01-14T00:00:00Z",
       "outcome_schema_version": "target-outcome-v1",
       "target_version_id": "demo-target-2",
       "logical_proposition_id": "demo-logical-2",
       "evaluation_cluster_id": "demo-cluster-2",
       "resolution_source_url": "https://www.federalregister.gov/documents/demo-2",
       "resolution_snapshot_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
-      "outcome_observed_at": "2026-01-08T00:00:00Z"
+      "outcome_observed_at": "2026-01-14T00:00:00Z"
     },
     {
       "condition_id": "demo-condition-3",
       "outcome_value": 1,
-      "finalized_at": "2026-01-12T00:00:00Z",
+      "finalized_at": "2026-01-16T00:00:00Z",
       "outcome_schema_version": "target-outcome-v1",
       "target_version_id": "demo-target-3",
       "logical_proposition_id": "demo-logical-3",
       "evaluation_cluster_id": "demo-cluster-3",
       "resolution_source_url": "https://www.federalregister.gov/documents/demo-3",
       "resolution_snapshot_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
-      "outcome_observed_at": "2026-01-12T00:00:00Z"
+      "outcome_observed_at": "2026-01-16T00:00:00Z"
     },
     {
       "condition_id": "demo-condition-4",
       "outcome_value": 0,
-      "finalized_at": "2026-01-15T00:00:00Z",
+      "finalized_at": "2026-01-25T00:00:00Z",
       "outcome_schema_version": "target-outcome-v1",
       "target_version_id": "demo-target-4",
       "logical_proposition_id": "demo-logical-4",
       "evaluation_cluster_id": "demo-cluster-4",
       "resolution_source_url": "https://www.federalregister.gov/documents/demo-4",
       "resolution_snapshot_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
-      "outcome_observed_at": "2026-01-15T00:00:00Z"
+      "outcome_observed_at": "2026-01-25T00:00:00Z"
     },
     {
       "condition_id": "demo-condition-5",
       "outcome_value": 1,
-      "finalized_at": "2026-01-18T00:00:00Z",
+      "finalized_at": "2026-01-27T00:00:00Z",
       "outcome_schema_version": "target-outcome-v1",
       "target_version_id": "demo-target-5",
       "logical_proposition_id": "demo-logical-5",
       "evaluation_cluster_id": "demo-cluster-5",
       "resolution_source_url": "https://www.federalregister.gov/documents/demo-5",
       "resolution_snapshot_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
-      "outcome_observed_at": "2026-01-18T00:00:00Z"
+      "outcome_observed_at": "2026-01-27T00:00:00Z"
     },
     {
       "condition_id": "demo-condition-6",
       "outcome_value": 0,
-      "finalized_at": "2026-01-22T00:00:00Z",
+      "finalized_at": "2026-02-05T00:00:00Z",
       "outcome_schema_version": "target-outcome-v1",
       "target_version_id": "demo-target-6",
       "logical_proposition_id": "demo-logical-6",
       "evaluation_cluster_id": "demo-cluster-6",
       "resolution_source_url": "https://www.federalregister.gov/documents/demo-6",
       "resolution_snapshot_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
-      "outcome_observed_at": "2026-01-22T00:00:00Z"
+      "outcome_observed_at": "2026-02-05T00:00:00Z"
     }
   ]
 }

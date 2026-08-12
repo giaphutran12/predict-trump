@@ -16,8 +16,9 @@ Apply the non-destructive upcast only after reviewing the receipt:
 uv run predict-trump migrate apply --input data/utterance/govinfo-current-dialogue.jsonl --output data/evidence/govinfo-legacy-v2.jsonl --receipt artifacts/migrations/govinfo-v1-to-v2.json --json
 ```
 
-The migration writes a new artifact and receipt with before and after hashes and estimated storage
-amplification. It never edits or deletes the v1 file. Because a legacy row cannot prove its exact
+The migration writes a new artifact, an Evidence v2 manifest beside it, and a receipt with before
+and after hashes and estimated storage amplification. Verify the generated manifest with `corpus
+verify`. It never edits or deletes the v1 file. Because a legacy row cannot prove its exact
 historical first-public time, migrated text is forward-only from migration ingestion. Rollback is
 simply selecting the retained v1 artifact. Unknown future schema versions fail closed.
 

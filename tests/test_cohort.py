@@ -52,6 +52,24 @@ def test_exhaustive_target_manifest_is_stable_under_reordering_and_repaging() ->
     assert all(target["classification_receipt_hash"] for target in first)
 
 
+def test_target_discovery_rejects_non_progress_and_conflicting_duplicates() -> None:
+    page = [_market(index) for index in range(2)]
+    with pytest.raises(ValueError, match="no progress"):
+        enumerate_active_targets(
+            lambda offset, limit: page,
+            first_observed_at="2026-08-13T00:00:00Z",
+            page_size=2,
+        )
+
+    conflicting = {**page[0], "description": "conflicting rules"}
+    with pytest.raises(ValueError, match="conflict"):
+        enumerate_active_targets(
+            lambda offset, limit: page if offset == 0 else [conflicting],
+            first_observed_at="2026-08-13T00:00:00Z",
+            page_size=2,
+        )
+
+
 def test_target_identity_changes_when_authoritative_rules_change() -> None:
     market = _market(1)
     original = normalize_target(market, first_observed_at="2026-08-13T00:00:00Z")
@@ -91,6 +109,23 @@ def test_non_authoritative_outcome_shape_fails_closed() -> None:
             ],
             forecast_cutoff="2026-08-17T00:00:00Z",
         )
+
+
+def test_authoritative_outcomes_require_https_without_credentials() -> None:
+    target = normalize_target(_market(1), first_observed_at="2026-08-13T00:00:00Z")
+    for url in (
+        "http://www.federalregister.gov/documents/test",
+        "https://user:pass@www.federalregister.gov/documents/test",
+    ):
+        with pytest.raises(ValueError, match="HTTPS"):
+            authoritative_outcome(
+                target=target,
+                outcome_value=1,
+                finalized_at="2026-08-16T00:00:00Z",
+                resolution_source_url=url,
+                resolution_snapshot_sha256="a" * 64,
+                observed_at="2026-08-16T00:05:00Z",
+            )
 
 
 def test_information_matched_price_never_uses_later_snapshot() -> None:
@@ -179,6 +214,9 @@ def test_shadow_lifecycle_is_idempotent_and_never_opens_scored_cohort(tmp_path: 
     assert state["fixed_scoring_at"] == "2026-12-26T00:00:00Z"
     with pytest.raises(OperatorError, match="scored cohort"):
         cohort.scored_open()
+    with pytest.raises(OperatorError) as reinit_error:
+        cohort.init(manifest={"opened_at": "2026-08-13T00:00:00Z"}, constitution=constitution)
+    assert reinit_error.value.error_code == "COHORT_ALREADY_INITIALIZED"
 
 
 def test_shadow_poll_can_use_exhaustive_live_page_contract_without_ranked_search(
@@ -208,6 +246,18 @@ def test_shadow_poll_can_use_exhaustive_live_page_contract_without_ranked_search
     price_snapshot = json.loads(Path(poll["price_snapshot_path"]).read_text())
     assert price_snapshot["prices"][0]["yes_probability"] == 0.4
     assert poll["scored"] is False
+
+
+def test_shadow_price_coverage_counts_distinct_eligible_conditions(tmp_path: Path) -> None:
+    cohort = ShadowCohort(tmp_path)
+    constitution = load_constitution(Path("config/evaluation.toml"))
+    cohort.init(manifest={"opened_at": "2026-08-13T00:00:00Z"}, constitution=constitution)
+    market = _market(1)
+
+    poll = cohort.poll({"markets": [market, market]}, scheduled_cutoff="2026-08-13T00:00:00Z")
+
+    assert poll["price_count"] == 1
+    assert poll["missing_price_count"] == 0
 
 
 def test_shadow_poll_after_close_is_audit_only(tmp_path: Path) -> None:
@@ -277,3 +327,25 @@ def test_shadow_records_authoritative_outcomes_as_isolated_unscored_artifact(
         cohort.record_outcomes([conflicting])
 
     assert error.value.error_code == "OUTCOME_CONFLICT"
+
+
+def test_record_outcomes_fails_if_bound_target_manifest_is_missing(tmp_path: Path) -> None:
+    cohort = ShadowCohort(tmp_path)
+    constitution = load_constitution(Path("config/evaluation.toml"))
+    cohort.init(manifest={"opened_at": "2026-08-13T00:00:00Z"}, constitution=constitution)
+    poll = cohort.poll({"markets": [_market(1)]}, scheduled_cutoff="2026-08-13T00:00:00Z")
+    target = json.loads(Path(poll["target_manifest_path"]).read_text())["targets"][0]
+    Path(poll["target_manifest_path"]).unlink()
+    outcome = authoritative_outcome(
+        target=target,
+        outcome_value=1,
+        finalized_at="2026-08-16T00:00:00Z",
+        resolution_source_url="https://www.federalregister.gov/documents/test",
+        resolution_snapshot_sha256="a" * 64,
+        observed_at="2026-08-16T00:05:00Z",
+    )
+
+    with pytest.raises(OperatorError) as error:
+        cohort.record_outcomes([outcome])
+
+    assert error.value.error_code == "COHORT_ARTIFACT_MISSING"

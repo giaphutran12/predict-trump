@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from predict_trump.contracts import OperatorError
-from predict_trump.source_registry import SourceRegistry
+from predict_trump.source_registry import SourcePolicy, SourceRegistry
 
 REGISTRY = Path("config/sources.toml")
 
@@ -44,3 +44,12 @@ def test_registry_rejects_missing_policy_fields(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="missing fields"):
         SourceRegistry.load(path)
+
+
+def test_source_policy_rejects_strings_instead_of_role_arrays() -> None:
+    registry = SourceRegistry.load(REGISTRY)
+    value = registry.sources["govinfo_cpd"].__dict__.copy()
+    value["allowed_roles"] = "trainable_context"
+
+    with pytest.raises(TypeError, match="TOML arrays"):
+        SourcePolicy.from_dict(value)

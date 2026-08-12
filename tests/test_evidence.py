@@ -123,3 +123,19 @@ def test_correction_versions_remain_queryable_at_their_own_cutoffs(tmp_path: Pat
 def test_unknown_evidence_schema_fails_closed() -> None:
     with pytest.raises(ValueError, match="UNKNOWN_SCHEMA_VERSION"):
         EvidenceDocument.from_dict({"schema_version": "99.0"})
+
+
+def test_deserialized_temporal_fields_are_canonicalized() -> None:
+    document = _document(
+        text="Canonical",
+        public_at="2026-01-05",
+        ingested_at="2026-01-06T01:00:00+01:00",
+    )
+
+    row = document.to_dict()
+    row["public_available_at"] = "2026-01-05"
+    row["project_ingested_at"] = "2026-01-06T01:00:00+01:00"
+    restored = EvidenceDocument.from_dict(row)
+
+    assert restored.public_available_at == "2026-01-05T23:59:59.999999Z"
+    assert restored.project_ingested_at == "2026-01-06T00:00:00Z"

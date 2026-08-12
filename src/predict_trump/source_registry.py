@@ -58,6 +58,10 @@ class SourcePolicy:
         state = str(value["admission_state"])
         if state not in ADMISSION_STATES:
             raise ValueError(f"unknown admission state {state}")
+        if not isinstance(value["allowed_roles"], list) or not isinstance(
+            value["required_timestamps"], list
+        ):
+            raise TypeError("allowed_roles and required_timestamps must be TOML arrays")
         roles = tuple(str(item) for item in value["allowed_roles"])
         timestamps = tuple(str(item) for item in value["required_timestamps"])
         if not roles:

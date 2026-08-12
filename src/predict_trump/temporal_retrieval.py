@@ -77,6 +77,10 @@ class RetrievalDocument:
     reveals_outcome: bool = False
     public_available_at: str | None = None
     project_ingested_at: str | None = None
+    valid_from: str | None = None
+    valid_to: str | None = None
+    system_seen_from: str | None = None
+    system_seen_to: str | None = None
 
 
 class TemporalBM25Index:
@@ -103,6 +107,10 @@ class TemporalBM25Index:
                 "published_at": self.documents[index].published_at,
                 "public_available_at": self.documents[index].public_available_at,
                 "project_ingested_at": self.documents[index].project_ingested_at,
+                "valid_from": self.documents[index].valid_from,
+                "valid_to": self.documents[index].valid_to,
+                "system_seen_from": self.documents[index].system_seen_from,
+                "system_seen_to": self.documents[index].system_seen_to,
             }
             for index in indices
         ]
@@ -180,10 +188,22 @@ class TemporalBM25Index:
             )
             evidence_v2_cutoff = bool(document.public_available_at or document.project_ingested_at)
             if evidence_v2_cutoff:
+                valid_from = (
+                    _timestamp(document.valid_from) if document.valid_from else public_available
+                )
+                valid_to = _timestamp(document.valid_to) if document.valid_to else None
+                system_from = (
+                    _timestamp(document.system_seen_from) if document.system_seen_from else ingested
+                )
+                system_to = _timestamp(document.system_seen_to) if document.system_seen_to else None
                 time_eligible = (
                     earliest <= published
                     and public_available <= cutoff_timestamp
                     and ingested <= system_timestamp
+                    and valid_from <= cutoff_timestamp
+                    and (valid_to is None or cutoff_timestamp < valid_to)
+                    and system_from <= system_timestamp
+                    and (system_to is None or system_timestamp < system_to)
                 )
             else:
                 time_eligible = earliest <= published < cutoff_timestamp
@@ -287,10 +307,8 @@ def target_leakage_reason(
     if document.document_id in target.resolution_evidence_ids:
         return "TARGET_RESOLUTION_EVIDENCE"
     boundary = _timestamp(target.decision_boundary)
-    event_timestamp = _timestamp(document.event_time) if document.event_time else None
-    if document.document_type == "official_action" and (
-        event_timestamp is not None and event_timestamp >= boundary
-    ):
+    event_timestamp = _timestamp(document.event_time or document.published_at)
+    if document.document_type == "official_action" and event_timestamp >= boundary:
         return "POST_DECISION_OFFICIAL_ACTION"
     if document.reveals_outcome:
         return "SEMANTIC_OUTCOME_SUMMARY"

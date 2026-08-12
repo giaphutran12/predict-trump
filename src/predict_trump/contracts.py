@@ -18,6 +18,10 @@ EXIT_INTEGRITY = 5
 EXIT_INTERRUPTED = 130
 
 
+class UnknownSchemaVersionError(ValueError):
+    pass
+
+
 def canonical_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
@@ -78,6 +82,17 @@ def terminal_receipt(
     next_command: str | None = None,
     details: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    reserved = {
+        "error_code",
+        "run_id",
+        "status",
+        "receipt_path",
+        "retryable",
+        "next_command",
+    }
+    collisions = reserved.intersection(details or {})
+    if collisions:
+        raise ValueError(f"receipt details cannot overwrite reserved keys: {sorted(collisions)}")
     return {
         "error_code": error_code,
         "run_id": run_id,

@@ -100,6 +100,20 @@ def test_sources_list_has_human_table_and_machine_json(
     assert "_human_output" not in machine
 
 
+def test_sources_list_skips_corrupt_run_state(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    state_path = tmp_path / "artifacts" / "runs" / "damaged" / "state.json"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text("{truncated", encoding="utf-8")
+
+    main(["sources", "list", "--workspace", str(tmp_path), "--json"])
+
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["status"] == "complete"
+    assert receipt["source_count"] == 42
+
+
 def test_policy_block_has_structured_json_and_exit_three(
     tmp_path: Path, capsys: pytest.CaptureFixture
 ) -> None:

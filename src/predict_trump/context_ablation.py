@@ -37,6 +37,8 @@ class SparseModelConstitution:
     missing_value_policy: str = "empty_string"
     bootstrap_samples: int = 10_000
     bootstrap_seed: int = 614
+    minimum_resolved_contracts: int = 50
+    minimum_evaluation_clusters: int = 20
 
     @property
     def constitution_hash(self) -> str:
@@ -336,6 +338,10 @@ def run_matched_sparse_ablation(
         scored, samples=model.bootstrap_samples, seed=model.bootstrap_seed
     )
     upper = bootstrap["brier_delta_interval_95"][1]
+    sufficient_sample = (
+        len(scored) >= model.minimum_resolved_contracts
+        and metrics["clusters"] >= model.minimum_evaluation_clusters
+    )
     report = {
         "ablation_schema_version": "matched-sparse-ablation-v1",
         "model_constitution": asdict(model),
@@ -367,7 +373,14 @@ def run_matched_sparse_ablation(
         "bootstrap": bootstrap,
         "research_gate": {
             "required_brier_improvement": 0.005,
-            "passed": metrics["brier_delta_retrieval_minus_base"] <= -0.005 and upper < 0,
+            "minimum_resolved_contracts": model.minimum_resolved_contracts,
+            "minimum_evaluation_clusters": model.minimum_evaluation_clusters,
+            "sufficient_sample": sufficient_sample,
+            "passed": (
+                sufficient_sample
+                and metrics["brier_delta_retrieval_minus_base"] <= -0.005
+                and upper < 0
+            ),
         },
         "spend_gate_open": False,
         "rows": scored,

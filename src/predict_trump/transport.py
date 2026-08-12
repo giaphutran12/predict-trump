@@ -40,29 +40,44 @@ def safe_get(
 ) -> httpx.Response:
     current = validate_public_https_url(url, allowed_hosts=allowed_hosts)
     for _ in range(max_redirects + 1):
-        response = client.get(current, follow_redirects=False)
-        if response.is_redirect:
-            location = response.headers.get("location")
-            if not location:
-                raise TransportPolicyError("redirect response omitted Location")
-            current = validate_public_https_url(
-                urljoin(current, location), allowed_hosts=allowed_hosts
+        with client.stream("GET", current, follow_redirects=False) as response:
+            if response.is_redirect:
+                location = response.headers.get("location")
+                if not location:
+                    raise TransportPolicyError("redirect response omitted Location")
+                current = validate_public_https_url(
+                    urljoin(current, location), allowed_hosts=allowed_hosts
+                )
+                continue
+            response.raise_for_status()
+            content_type = response.headers.get("content-type", "").split(";", 1)[0].casefold()
+            if content_type not in accepted_mime:
+                raise TransportPolicyError(f"unexpected content type {content_type or '<missing>'}")
+            content_length = response.headers.get("content-length")
+            if content_length:
+                try:
+                    declared_bytes = int(content_length)
+                except ValueError as error:
+                    raise TransportPolicyError("invalid Content-Length header") from error
+                if declared_bytes > max_bytes:
+                    raise TransportPolicyError("response exceeds byte cap")
+            chunks: list[bytes] = []
+            decoded_bytes = 0
+            for chunk in response.iter_bytes():
+                decoded_bytes += len(chunk)
+                if decoded_bytes > max_bytes:
+                    raise TransportPolicyError("decompressed response exceeds byte cap")
+                chunks.append(chunk)
+            headers = response.headers.copy()
+            headers.pop("content-encoding", None)
+            headers.pop("content-length", None)
+            return httpx.Response(
+                response.status_code,
+                headers=headers,
+                content=b"".join(chunks),
+                request=response.request,
+                extensions=response.extensions,
             )
-            continue
-        response.raise_for_status()
-        content_type = response.headers.get("content-type", "").split(";", 1)[0].casefold()
-        if content_type not in accepted_mime:
-            raise TransportPolicyError(f"unexpected content type {content_type or '<missing>'}")
-        content_length = response.headers.get("content-length")
-        if (
-            response.headers.get("content-encoding")
-            and content_length
-            and int(content_length) > max_bytes
-        ):
-            raise TransportPolicyError("compressed response exceeds byte cap")
-        if len(response.content) > max_bytes:
-            raise TransportPolicyError("decompressed response exceeds byte cap")
-        return response
     raise TransportPolicyError("redirect limit exceeded")
 
 

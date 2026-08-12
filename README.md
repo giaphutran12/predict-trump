@@ -3,13 +3,13 @@
 Research prototype for forecasting Donald Trump's next meaningful, market-compatible action
 without future-data leakage. The operating mode is paper trading only.
 
-## Two-minute offline quickstart
+## Two-minute offline verification
 
-No API key or network connection is required. This verifies the source policy, fixture collectors,
+Install dependencies first with `uv sync`. After dependencies are installed, no API key or network
+connection is required for the commands below. They verify the source policy, fixture collectors,
 bitemporal evidence lookup, rebuildable index, and frozen sparse ablation.
 
 ```bash
-uv sync
 DEMO_DIR="$(mktemp -d)"
 uv run predict-trump doctor --workspace "$DEMO_DIR" --json
 uv run predict-trump sources list --workspace "$DEMO_DIR" --json
