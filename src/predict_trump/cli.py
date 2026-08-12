@@ -31,6 +31,13 @@ from .generation_evaluation import (
 )
 from .govinfo import collect_govinfo_dialogue, discover_govinfo_packages
 from .io import read_jsonl, write_json, write_jsonl
+from .knowledge_graph import (
+    TemporalRelationshipGraph,
+    augment_records_with_graph,
+    build_graph_conditioned_training_set,
+    graph_receipt,
+    graph_retrieval_ablation,
+)
 from .market_projection import project_next_utterance_mentions
 from .paper import rolling_phrase_paper_forecasts
 from .paper_evaluation import evaluate_paper_forecasts
@@ -578,6 +585,147 @@ def _augment_retrieval(args: argparse.Namespace) -> None:
     print(json.dumps({"output_records": count, **receipt}, indent=2, sort_keys=True))
 
 
+def _build_relationship_graph(args: argparse.Namespace) -> None:
+    train = list(read_jsonl(args.train))
+    train_manifest = list(read_jsonl(args.train_manifest))
+    transcripts = [
+        row
+        for path in args.transcript_input
+        if path.exists()
+        for row in read_jsonl(path)
+    ]
+    graph = TemporalRelationshipGraph.build(train, train_manifest, transcripts)
+    nodes = write_jsonl(args.nodes_output, graph.node_rows())
+    edges = write_jsonl(args.edges_output, graph.edge_rows())
+    receipt = {
+        **graph_receipt(graph),
+        "nodes_output": str(args.nodes_output),
+        "edges_output": str(args.edges_output),
+        "written_nodes": nodes,
+        "written_edges": edges,
+    }
+    write_json(args.receipt, receipt)
+    print(json.dumps(receipt, indent=2, sort_keys=True))
+
+
+def _graph_retrieval_ablation(args: argparse.Namespace) -> None:
+    train = list(read_jsonl(args.train))
+    train_manifest = list(read_jsonl(args.train_manifest))
+    evaluation = list(read_jsonl(args.eval))
+    evaluation_manifest = list(read_jsonl(args.eval_manifest))
+    transcripts = [
+        row
+        for path in args.transcript_input
+        if path.exists()
+        for row in read_jsonl(path)
+    ]
+    graph = TemporalRelationshipGraph.build(train, train_manifest, transcripts)
+    lexical_index = TemporalBM25Index(
+        retrieval_documents(train, train_manifest, [])
+    )
+    report = graph_retrieval_ablation(
+        evaluation,
+        evaluation_manifest,
+        graph,
+        lexical_index,
+        top_k=args.top_k,
+        lookback_days=args.lookback_days,
+    )
+    if report["graph_gate"]["passed"]:
+        augmented, augmentation_receipt = augment_records_with_graph(
+            evaluation,
+            evaluation_manifest,
+            graph,
+            lexical_index,
+            top_k=args.context_top_k,
+            lookback_days=args.lookback_days,
+            max_response_words=args.max_response_words,
+        )
+        output_records = write_jsonl(args.output, augmented)
+    else:
+        augmentation_receipt = {
+            "skipped": True,
+            "reason": "graph retrieval did not pass the frozen entity-recall gate",
+        }
+        output_records = 0
+    full_report = {
+        **report,
+        "graph": graph_receipt(graph),
+        "augmentation": augmentation_receipt,
+        "output_records": output_records,
+        "output": str(args.output),
+    }
+    write_json(args.report, full_report)
+    console_report = {key: value for key, value in full_report.items() if key != "per_example"}
+    print(json.dumps(console_report, indent=2, sort_keys=True))
+
+
+def _augment_graph_retrieval(args: argparse.Namespace) -> None:
+    train = list(read_jsonl(args.train))
+    train_manifest = list(read_jsonl(args.train_manifest))
+    evaluation = list(read_jsonl(args.eval))
+    evaluation_manifest = list(read_jsonl(args.eval_manifest))
+    transcripts = [
+        row
+        for path in args.transcript_input
+        if path.exists()
+        for row in read_jsonl(path)
+    ]
+    graph = TemporalRelationshipGraph.build(train, train_manifest, transcripts)
+    lexical_index = TemporalBM25Index(retrieval_documents(train, train_manifest, []))
+    augmented, receipt = augment_records_with_graph(
+        evaluation,
+        evaluation_manifest,
+        graph,
+        lexical_index,
+        top_k=args.top_k,
+        lookback_days=args.lookback_days,
+        max_response_words=args.max_response_words,
+    )
+    output_records = write_jsonl(args.output, augmented)
+    full_receipt = {
+        **receipt,
+        "graph": graph_receipt(graph),
+        "output_records": output_records,
+        "output": str(args.output),
+    }
+    write_json(args.receipt, full_receipt)
+    print(json.dumps(full_receipt, indent=2, sort_keys=True))
+
+
+def _export_graph_conditioned_sft(args: argparse.Namespace) -> None:
+    train = list(read_jsonl(args.train))
+    train_manifest = list(read_jsonl(args.train_manifest))
+    transcripts = [
+        row
+        for path in args.transcript_input
+        if path.exists()
+        for row in read_jsonl(path)
+    ]
+    graph = TemporalRelationshipGraph.build(train, train_manifest, transcripts)
+    records, manifest, receipt = build_graph_conditioned_training_set(
+        train,
+        train_manifest,
+        graph,
+        max_augmented_examples=args.max_augmented_examples,
+        top_k=args.top_k,
+        lookback_days=args.lookback_days,
+        max_response_words=args.max_response_words,
+    )
+    written_records = write_jsonl(args.output, records)
+    written_manifest = write_jsonl(args.manifest_output, manifest)
+    full_receipt = {
+        **receipt,
+        "graph": graph_receipt(graph),
+        "written_records": written_records,
+        "written_manifest": written_manifest,
+        "output": str(args.output),
+        "manifest_output": str(args.manifest_output),
+    }
+    write_json(args.receipt, full_receipt)
+    print(json.dumps(full_receipt, indent=2, sort_keys=True))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="predict-trump",
@@ -956,6 +1104,99 @@ def build_parser() -> argparse.ArgumentParser:
         "--receipt", type=Path, default=Path("artifacts/temporal-retrieval-receipt.json")
     )
     retrieval_context.set_defaults(handler=_augment_retrieval)
+
+    relationship_graph = subparsers.add_parser(
+        "build-relationship-graph",
+        help="build a dated, source-cited people and entity evidence graph",
+    )
+    relationship_graph.add_argument("--train", type=Path, required=True)
+    relationship_graph.add_argument("--train-manifest", type=Path, required=True)
+    relationship_graph.add_argument(
+        "--transcript-input",
+        type=Path,
+        action="append",
+        default=[DEFAULT_GOVINFO_CORPUS_PATH],
+    )
+    relationship_graph.add_argument(
+        "--nodes-output", type=Path, default=Path("data/graph/nodes.jsonl")
+    )
+    relationship_graph.add_argument(
+        "--edges-output", type=Path, default=Path("data/graph/edges.jsonl")
+    )
+    relationship_graph.add_argument(
+        "--receipt", type=Path, default=Path("artifacts/relationship-graph-receipt.json")
+    )
+    relationship_graph.set_defaults(handler=_build_relationship_graph)
+
+    graph_ablation = subparsers.add_parser(
+        "graph-retrieval-ablation",
+        help="compare one-hop temporal graph retrieval with cutoff-filtered BM25",
+    )
+    graph_ablation.add_argument("--train", type=Path, required=True)
+    graph_ablation.add_argument("--train-manifest", type=Path, required=True)
+    graph_ablation.add_argument("--eval", type=Path, required=True)
+    graph_ablation.add_argument("--eval-manifest", type=Path, required=True)
+    graph_ablation.add_argument(
+        "--transcript-input",
+        type=Path,
+        action="append",
+        default=[DEFAULT_GOVINFO_CORPUS_PATH],
+    )
+    graph_ablation.add_argument("--top-k", type=int, default=20)
+    graph_ablation.add_argument("--context-top-k", type=int, default=6)
+    graph_ablation.add_argument("--lookback-days", type=int, default=3650)
+    graph_ablation.add_argument("--max-response-words", type=int, default=80)
+    graph_ablation.add_argument(
+        "--output",
+        type=Path,
+        default=Path("data/fireworks/final-dialogue-eval-graph.jsonl"),
+    )
+    graph_ablation.add_argument(
+        "--report", type=Path, default=Path("artifacts/graph-retrieval-ablation.json")
+    )
+    graph_ablation.set_defaults(handler=_graph_retrieval_ablation)
+
+    graph_context = subparsers.add_parser(
+        "augment-graph-retrieval",
+        help="add bounded one-hop relationship memory after an ablation has passed",
+    )
+    graph_context.add_argument("--train", type=Path, required=True)
+    graph_context.add_argument("--train-manifest", type=Path, required=True)
+    graph_context.add_argument("--eval", type=Path, required=True)
+    graph_context.add_argument("--eval-manifest", type=Path, required=True)
+    graph_context.add_argument(
+        "--transcript-input",
+        type=Path,
+        action="append",
+        default=[DEFAULT_GOVINFO_CORPUS_PATH],
+    )
+    graph_context.add_argument("--top-k", type=int, default=3)
+    graph_context.add_argument("--lookback-days", type=int, default=3650)
+    graph_context.add_argument("--max-response-words", type=int, default=40)
+    graph_context.add_argument("--output", type=Path, required=True)
+    graph_context.add_argument("--receipt", type=Path, required=True)
+    graph_context.set_defaults(handler=_augment_graph_retrieval)
+
+    graph_training = subparsers.add_parser(
+        "export-graph-conditioned-sft",
+        help="interleave original SFT data with strictly earlier compact relationship memory",
+    )
+    graph_training.add_argument("--train", type=Path, required=True)
+    graph_training.add_argument("--train-manifest", type=Path, required=True)
+    graph_training.add_argument(
+        "--transcript-input",
+        type=Path,
+        action="append",
+        default=[DEFAULT_GOVINFO_CORPUS_PATH],
+    )
+    graph_training.add_argument("--max-augmented-examples", type=int, default=4_000)
+    graph_training.add_argument("--top-k", type=int, default=3)
+    graph_training.add_argument("--lookback-days", type=int, default=3650)
+    graph_training.add_argument("--max-response-words", type=int, default=40)
+    graph_training.add_argument("--output", type=Path, required=True)
+    graph_training.add_argument("--manifest-output", type=Path, required=True)
+    graph_training.add_argument("--receipt", type=Path, required=True)
+    graph_training.set_defaults(handler=_export_graph_conditioned_sft)
     return parser
 
 

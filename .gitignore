@@ -11,6 +11,7 @@ __pycache__/
 data/raw/
 data/processed/
 data/fireworks/
+data/graph/
 data/utterance/
 artifacts/*.json
 artifacts/*.lock

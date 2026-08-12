@@ -10,11 +10,16 @@ and model-selection evidence are in [the results report](docs/results.md).
 
 ## Current verdict
 
-Kimi K2.6 is the best measured next-reply model on the frozen chronological evaluation. The first
-fine-tune learned some reply structure but collapsed to very short answers. A second one-epoch
-Qwen3.5 9B tune completed, but Fireworks failed its sole bounded deployment before inference, so it
-is preserved as an unevaluated candidate rather than declared a winner. The prediction-market
-backtest found no model edge over opening prices. Everything remains paper-only and observe-only.
+Kimi K2.6 with compact relationship memory is the best measured next-reply system on the frozen
+chronological evaluation. Its graph context nearly doubled proper-name recall. A graph-conditioned
+Qwen3 8B tune completed and was evaluated, but it remained too terse and scored significantly
+worse on unigram overlap and proper-name recall. The prediction-market backtest found no model edge
+over opening prices. Everything remains paper-only and observe-only.
+
+The relationship-memory layer indexes people,
+organizations, geopolitical entities, questions, answers, and public events without asserting
+private friendship or influence. A compact three-item memory packet improved held-out proper-name
+recall from 0.0882 to 0.1797, with a source-event clustered 95% delta interval of 0.0185 to 0.1736.
 
 ## Product sanity check
 
@@ -76,6 +81,8 @@ uv run predict-trump export-utterance-sft
 uv run predict-trump export-dialogue-sft
 uv run predict-trump export-current-holdout-sft
 uv run predict-trump balance-dialogue-eval --input data/fireworks/final-dialogue-eval.jsonl --manifest data/fireworks/final-dialogue-eval.manifest.jsonl --limit 100 --output data/fireworks/final-dialogue-eval-balanced-100.jsonl --manifest-output data/fireworks/final-dialogue-eval-balanced-100.manifest.jsonl --receipt artifacts/final-dialogue-eval-balanced-100-receipt.json
+uv run predict-trump build-relationship-graph --train data/fireworks/v2/final-dialogue-train.jsonl --train-manifest data/fireworks/v2/final-dialogue-train.manifest.jsonl
+uv run predict-trump graph-retrieval-ablation --train data/fireworks/v2/final-dialogue-train.jsonl --train-manifest data/fireworks/v2/final-dialogue-train.manifest.jsonl --eval data/fireworks/v2/final-dialogue-combined-balanced-200.jsonl --eval-manifest data/fireworks/v2/final-dialogue-combined-balanced-200.manifest.jsonl
 ```
 
 `export-current-holdout-sft` keeps the primary GovInfo holdout frozen and writes post-cutoff
