@@ -1,0 +1,293 @@
+from datetime import UTC, datetime
+
+import pytest
+
+from predict_trump.action_forecasting import (
+    EXPERTS,
+    adaptive_horizon,
+    aggregate_expert_predictions,
+    build_action_ontology,
+    build_action_slates,
+    build_expert_prompt_records,
+    classify_action_question,
+    evaluate_action_baseline,
+    normalize_action_events,
+)
+
+
+def _market(
+    market_id: str,
+    question: str,
+    *,
+    closed: bool,
+    yes: bool = True,
+    end: str = "2026-01-10T00:00:00Z",
+) -> dict:
+    return {
+        "id": market_id,
+        "question": question,
+        "closed": closed,
+        "active": not closed,
+        "startDate": "2026-01-01T00:00:00Z",
+        "endDate": end,
+        "outcomes": '["Yes", "No"]',
+        "outcomePrices": (
+            '["1", "0"]' if closed and yes else '["0", "1"]' if closed else '["0.4", "0.6"]'
+        ),
+        "volume": "1000",
+        "liquidity": "200",
+        "description": "Resolves from an official announcement.",
+    }
+
+
+def _event(event_id: str, market: dict, *, end: str = "2026-01-10T00:00:00Z") -> dict:
+    return {
+        "id": event_id,
+        "title": market["question"],
+        "endDate": end,
+        "markets": [market],
+    }
+
+
+def test_action_classifier_keeps_controlled_actions_and_rejects_outcomes() -> None:
+    assert classify_action_question("Will Trump meet with Xi before Friday?")["action_family"] == (
+        "diplomacy"
+    )
+    assert classify_action_question("Will Trump sign the tax bill this week?")["action_family"] == (
+        "executive_policy"
+    )
+    assert classify_action_question("Will Trump win the election?") is None
+    assert classify_action_question("Will Nikki Haley endorse Trump?") is None
+
+
+def test_action_market_normalization_separates_resolved_and_open() -> None:
+    events = [
+        _event("past", _market("resolved", "Will Trump sign the tax bill?", closed=True)),
+        _event(
+            "future",
+            _market(
+                "open",
+                "Will Trump meet with Xi before September?",
+                closed=False,
+                end="2026-09-01T00:00:00Z",
+            ),
+            end="2026-09-01T00:00:00Z",
+        ),
+        _event("noise", _market("outcome", "Will Trump win the election?", closed=True)),
+    ]
+
+    resolved, opened, receipt = normalize_action_events(
+        events,
+        observed_at=datetime(2026, 8, 12, tzinfo=UTC),
+    )
+
+    assert [row["market_id"] for row in resolved] == ["resolved"]
+    assert [row["market_id"] for row in opened] == ["open"]
+    assert receipt["actor_action_markets"] == 2
+    assert opened[0]["paper_trading_only"] is True
+
+
+def test_adaptive_horizon_shortens_when_a_hot_event_is_imminent() -> None:
+    cutoff = datetime(2026, 8, 12, 12, tzinfo=UTC)
+
+    imminent = adaptive_horizon(
+        cutoff=cutoff,
+        current_events=[
+            {
+                "title": "President Trump scheduled to address Iran tonight",
+                "published_at": "2026-08-12T11:00:00+00:00",
+            }
+        ],
+    )
+    month = adaptive_horizon(cutoff=cutoff, current_events=[])
+
+    assert imminent["bucket"] == "next_4_hours"
+    assert imminent["basis"] == "evidence_urgency"
+    assert month["bucket"] == "next_30_days"
+
+
+def test_action_ontology_and_baseline_are_chronological() -> None:
+    rows = []
+    for index in range(10):
+        row = {
+            "event_id": f"event-{index}",
+            "event_ends_at": f"2026-{index + 1:02d}-01T00:00:00Z",
+            "market_id": f"market-{index}",
+            "market_question": "Will Trump sign an executive order?",
+            "action_family": "executive_policy" if index % 2 else "diplomacy",
+            "primary_expert": "executive_policy" if index % 2 else "diplomacy_security",
+            "horizon_bucket": "next_7_days",
+            "resolved_yes": index % 3 == 0,
+            "lead_hours": 24,
+            "volume_usd": 100 + index,
+        }
+        rows.append(row)
+
+    ontology = build_action_ontology(rows)
+    report = evaluate_action_baseline(rows, train_fraction=0.8)
+
+    assert ontology["markets"] == 10
+    assert set(ontology["families"]) == {"diplomacy", "executive_policy"}
+    assert report["train_events"] == 8
+    assert report["evaluation_events"] == 2
+    assert set(report["metrics"]) == {
+        "coin_flip",
+        "train_climatology",
+        "action_family_prior",
+        "family_horizon_prior",
+    }
+    assert set(report["promotion_gates"]) == {
+        "action_ontology",
+        "horizon_as_probability_feature",
+    }
+
+
+def test_slates_support_independent_actions_and_withhold_prices_from_most_experts() -> None:
+    active = [
+        {
+            "market_id": "one",
+            "market_question": "Will Trump meet with Xi before Friday?",
+            "action_key": "diplomacy:meet with xi",
+            "action_family": "diplomacy",
+            "primary_expert": "diplomacy_security",
+            "event_ends_at": "2026-08-14T00:00:00Z",
+            "resolution_rules": "Official meeting.",
+            "market_yes_probability": 0.4,
+            "volume_usd": 1000,
+            "liquidity_usd": 200,
+        },
+        {
+            "market_id": "two",
+            "market_question": "Will Trump sign the tax bill before Friday?",
+            "action_key": "executive_policy:sign the tax bill",
+            "action_family": "executive_policy",
+            "primary_expert": "executive_policy",
+            "event_ends_at": "2026-08-14T00:00:00Z",
+            "resolution_rules": "Official signing.",
+            "market_yes_probability": 0.3,
+            "volume_usd": 900,
+            "liquidity_usd": 100,
+        },
+    ]
+    context = {
+        "cutoff": "2026-08-12T00:00:00+00:00",
+        "generation_context": {"current_events": [], "recent_truth_social_posts": []},
+    }
+
+    slates = build_action_slates(active, context)
+    prompts = build_expert_prompt_records(slates)
+    legacy_prompts = build_expert_prompt_records(slates, prompt_version="v1")
+
+    assert len(slates) == 1
+    assert slates[0]["outcome_ids"][-1] == "no_major_action"
+    assert len(prompts) == len(EXPERTS)
+    non_market_prompt = next(row for row in prompts if row["expert_id"] == "behavioral_memory")
+    market_prompt = next(row for row in prompts if row["expert_id"] == "market_calibration")
+    assert "withheld_from_non_market_expert" in non_market_prompt["messages"][1]["content"]
+    assert '"market_yes_probability": 0.4' in market_prompt["messages"][1]["content"]
+    assert "assigned expert_id is behavioral_memory" in non_market_prompt["messages"][0]["content"]
+    assert "do not normalize them to sum to 1" in non_market_prompt["messages"][0]["content"]
+    assert prompts[0]["prompt_version"] == "v3"
+    assert len(prompts[0]["prompt_sha256"]) == 64
+    assert "assigned expert_id" not in legacy_prompts[0]["messages"][0]["content"]
+
+
+def test_expert_aggregation_preserves_one_distribution_and_no_action() -> None:
+    slate = {
+        "slate_id": "slate:one",
+        "horizon": "next_24_hours",
+        "outcome_ids": ["action:one", "action:two", "no_major_action"],
+        "candidates": [
+            {
+                "candidate_id": "action:one",
+                "question": "Will Trump meet with Xi?",
+                "market_yes_probability": 0.1,
+            },
+            {
+                "candidate_id": "action:two",
+                "question": "Will Trump sign the bill?",
+                "market_yes_probability": 0.4,
+            },
+        ],
+    }
+    predictions = [
+        {
+            "slate_id": "slate:one",
+            "expert_id": "behavioral_memory",
+            "prediction": (
+                '{"slate_id":"slate:one","expert_id":"diplomacy_security",'
+                '"confidence":0.8,"probabilities":{"action:one":0.5,'
+                '"action:two":0.2,"no_major_action":0.3}}'
+            ),
+            "confidence": 0.8,
+        },
+        {
+            "slate_id": "slate:one",
+            "expert_id": "market_calibration",
+            "distribution": {"action:one": 0.2, "action:two": 0.4, "no_major_action": 0.4},
+            "confidence": 1,
+        },
+    ]
+
+    report = aggregate_expert_predictions([slate], predictions)[0]
+
+    assert sum(row["probability"] for row in report["ranked_outcomes"]) == pytest.approx(1)
+    assert report["none_of_listed_actions_probability"] > 0
+    assert set(report["experts"]) == {"behavioral_memory", "market_calibration"}
+    assert report["paper_trading_only"] is True
+    assert report["order_placed"] is False
+    assert report["candidate_universe_exhaustive"] is False
+    action_one = next(row for row in report["ranked_outcomes"] if row["outcome_id"] == "action:one")
+    assert action_one["question"] == "Will Trump meet with Xi?"
+    assert action_one["ensemble_minus_market"] is None
+    assert action_one["probabilities_directly_comparable"] is False
+    assert report["expert_audit"]["identity_drift_count"] == 1
+    assert report["market_comparison"]["comparable_contract"] is False
+
+
+def test_independent_market_probabilities_are_not_forced_to_sum_to_one() -> None:
+    slate = {
+        "slate_id": "slate:independent",
+        "horizon": "next_30_days",
+        "outcome_ids": ["action:one", "action:two", "no_major_action"],
+        "candidates": [
+            {
+                "candidate_id": "action:one",
+                "question": "Will Trump meet with Xi?",
+                "market_yes_probability": 0.3,
+            },
+            {
+                "candidate_id": "action:two",
+                "question": "Will Trump meet with Putin?",
+                "market_yes_probability": 0.2,
+            },
+        ],
+    }
+    predictions = [
+        {
+            "slate_id": "slate:independent",
+            "expert_id": "behavioral_memory",
+            "prediction": (
+                '{"slate_id":"slate:independent","expert_id":"behavioral_memory",'
+                '"candidate_probabilities":{"action:one":0.7,"action:two":0.6},'
+                '"none_of_listed_actions_probability":0.1}'
+            ),
+        },
+        {
+            "slate_id": "slate:independent",
+            "expert_id": "market_calibration",
+            "prediction": (
+                '{"slate_id":"slate:independent","expert_id":"market_calibration",'
+                '"candidate_probabilities":{"action:one":0.5,"action:two":0.4},'
+                '"none_of_listed_actions_probability":0.2}'
+            ),
+        },
+    ]
+
+    report = aggregate_expert_predictions([slate], predictions)[0]
+
+    assert report["probability_contract"] == "independent_occurrence_by_deadline"
+    assert sum(row["probability"] for row in report["ranked_outcomes"]) > 1
+    assert report["winner"]["outcome_id"] == "action:one"
+    assert report["market_comparison"]["comparable_contract"] is True
+    assert report["entropy"] is None

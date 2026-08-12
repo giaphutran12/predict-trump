@@ -2,6 +2,14 @@
 
 ## Operational verdict
 
+The primary product target is now the next meaningful action. The historical action-family signal
+passed its offline gate, but the first live ensemble did not earn trust. It remains a timestamped
+paper forecast awaiting resolution.
+
+The next-reply benchmark and compact relationship graph remain useful evidence components. Kimi
+K2.6 is still the best measured next-reply system, but that does not make it a validated action
+forecaster or trading system.
+
 Kimi K2.6 is the current operational winner for next-reply prediction. It beat the untuned
 Qwen3 8B baseline on the primary event-balanced holdout, remained coherent in forward sampling,
 and avoided the severe short-answer collapse observed in the first fine-tune. This is a model
@@ -12,8 +20,51 @@ recall over the same Kimi K2.6 model without graph context. The graph-conditione
 fine-tune completed and served all 200 frozen examples, but it did not convert the graph evidence
 into better predictions. It remained too terse and was rejected.
 
-Total conservatively committed provider spend at the end of the experiment is **$23.587236**,
+Total conservatively committed provider spend at the end of the experiment is **$23.655621**,
 against the $100 hard cap. No real-money trading path exists in the repository.
+
+## Next-action baseline
+
+The action collector inspected 1,500 public Polymarket events at
+`2026-08-12T11:00:34.209684+00:00`. It recognized 9,898 direct Trump-action markets, including
+9,361 resolved rows. Eleven action families were observed. The evaluation split keeps whole events
+together and cuts at 2026-03-31.
+
+| Forecast | Future rows | Brier score | Log loss | Accuracy |
+|---|---:|---:|---:|---:|
+| Coin flip | 2,786 | 0.2500 | 0.6931 | 0.3564 |
+| Training-set climatology | 2,786 | 0.2303 | 0.6533 | 0.6436 |
+| Action-family prior | 2,786 | **0.2219** | **0.6379** | 0.6400 |
+| Action family plus deadline bucket | 2,786 | 0.2252 | 0.6459 | 0.6353 |
+
+The action ontology gate passed. The deadline-bucket probability feature failed. Adaptive horizons
+remain useful for selecting when to forecast, but are not credited with calibration lift.
+
+## First forward action forecast
+
+The frozen context cutoff is `2026-08-11T20:59:09.865086+00:00`. Six Kimi K2.6 specialist roles
+scored each slate once at a total cost of $0.068385.
+
+| Horizon | Highest-probability v1 outcome | First-action probability | Independent market reference |
+|---|---|---:|---|
+| Next 7 days | None of the listed actions | 0.8827 | UFC 330 attendance market: 0.0550 |
+| Next 30 days | None of the listed actions | 0.3278 | Putin meeting market: 0.0155 |
+
+These are not profitable-edge claims. Four of six monthly responses and three of six weekly
+responses reported a different specialist identity from the one assigned. One monthly response
+cited an unknown evidence ID. The monthly maximum expert probability range was 0.54. The
+aggregator binds the requested identity, logs the drift, penalizes its weight, and keeps the output
+`actionable=false`. New prompts now explicitly require the assigned identity, but the paid run was
+not repeated merely to improve presentation. The original v1 messages were reconstructed from the
+frozen slate and retained as the prompt artifact. The legacy prediction rows predate prompt hashes;
+v2 and v3 record a SHA-256 prompt binding at request time.
+
+The legacy v1 ensemble assigned 0.2107 to a Putin meeting being the first listed action, while the
+market assigned 0.0155 to that meeting occurring at all by its deadline. Those are different
+contracts and are not an edge calculation. It is still a context-sensitivity warning because
+several correlated experts reacted to the same recent evidence. Default v3 prompts now request
+independent occurrence probabilities, which can be compared question-for-question after they have
+a forward outcome history.
 
 ## Model-selection contract
 
