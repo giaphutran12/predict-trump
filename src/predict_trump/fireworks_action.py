@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -20,6 +21,39 @@ from .fireworks_inference import (
 from .io import write_json, write_jsonl
 
 logger = logging.getLogger(__name__)
+
+
+def _require_offline_gate(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        logger.error(
+            "action expert inference blocked because baseline report is missing path=%s", path
+        )
+        raise RuntimeError(f"action expert inference requires an offline baseline report at {path}")
+    report = json.loads(path.read_text(encoding="utf-8"))
+    gate = (report.get("promotion_gates") or {}).get("action_ontology") or {}
+    if report.get("evaluation_scope") != "major_action_markets_only":
+        logger.error(
+            "action expert inference blocked because baseline scope is invalid scope=%s",
+            report.get("evaluation_scope"),
+        )
+        raise RuntimeError(
+            "action expert inference requires the major_action_markets_only baseline scope"
+        )
+    if gate.get("passed") is not True:
+        logger.error(
+            "action expert inference blocked because offline gate failed scope=%s metric=%s",
+            report.get("evaluation_scope"),
+            gate.get("metric"),
+        )
+        raise RuntimeError(
+            "action expert inference blocked because the action ontology gate failed"
+        )
+    logger.info(
+        "action expert offline gate passed scope=%s metric=%s",
+        report.get("evaluation_scope"),
+        gate.get("metric"),
+    )
+    return report
 
 
 def _post_with_retries(
@@ -54,10 +88,12 @@ def run_action_experts(
     max_tokens: int = 700,
     limit: int | None = None,
     service_tier: str = DEFAULT_SERVICE_TIER,
+    baseline_report_path: Path = Path("artifacts/action-baseline.json"),
 ) -> dict[str, Any]:
     selected = records[:limit] if limit else records
     if not selected:
         raise ValueError("at least one action expert prompt is required")
+    _require_offline_gate(baseline_report_path)
     inference_records = [{"messages": row["messages"]} for row in selected]
     policy = BudgetPolicy.load()
     estimate = estimate_kimi_inference_cost(

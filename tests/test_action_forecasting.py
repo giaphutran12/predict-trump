@@ -13,6 +13,7 @@ from predict_trump.action_forecasting import (
     evaluate_action_baseline,
     normalize_action_events,
 )
+from predict_trump.fireworks_action import _require_offline_gate
 
 
 def _market(
@@ -315,3 +316,26 @@ def test_independent_market_probabilities_are_not_forced_to_sum_to_one() -> None
     assert report["winner"]["outcome_id"] == "action:one"
     assert report["market_comparison"]["comparable_contract"] is True
     assert report["entropy"] is None
+
+
+def test_paid_action_experts_fail_closed_without_a_passing_offline_gate(tmp_path) -> None:
+    missing = tmp_path / "missing.json"
+    failed = tmp_path / "failed.json"
+    wrong_scope = tmp_path / "wrong-scope.json"
+    failed.write_text(
+        '{"evaluation_scope":"major_action_markets_only",'
+        '"promotion_gates":{"action_ontology":{"metric":"brier","passed":false}}}',
+        encoding="utf-8",
+    )
+    wrong_scope.write_text(
+        '{"evaluation_scope":"all_action_and_behavioral_signal_markets",'
+        '"promotion_gates":{"action_ontology":{"metric":"brier","passed":true}}}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RuntimeError, match="requires an offline baseline"):
+        _require_offline_gate(missing)
+    with pytest.raises(RuntimeError, match="action ontology gate failed"):
+        _require_offline_gate(failed)
+    with pytest.raises(RuntimeError, match="major_action_markets_only"):
+        _require_offline_gate(wrong_scope)

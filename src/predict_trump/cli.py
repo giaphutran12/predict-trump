@@ -291,6 +291,7 @@ def _run_action_experts(args: argparse.Namespace) -> None:
         max_tokens=args.max_tokens,
         limit=args.limit,
         service_tier=args.service_tier,
+        baseline_report_path=args.baseline_report,
     )
     print(json.dumps(report, indent=2, sort_keys=True))
 
@@ -975,6 +976,9 @@ def build_parser() -> argparse.ArgumentParser:
     action_experts.add_argument("--limit", type=int)
     action_experts.add_argument(
         "--service-tier", choices=("standard", "priority"), default="standard"
+    )
+    action_experts.add_argument(
+        "--baseline-report", type=Path, default=DEFAULT_ACTION_BASELINE_PATH
     )
     action_experts.add_argument(
         "--predictions-output", type=Path, default=DEFAULT_ACTION_PREDICTIONS_PATH
