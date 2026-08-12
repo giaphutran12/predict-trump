@@ -195,14 +195,10 @@ def run_tuned_evaluation(
                 if error is None:
                     error = cleanup_error
         deployment_seconds = (
-            time.monotonic() - deployment_created_at
-            if deployment_created_at is not None
-            else 0
+            time.monotonic() - deployment_created_at if deployment_created_at is not None else 0
         )
         ready_seconds = time.monotonic() - ready_at if ready_at is not None else 0
-        actual_usd = (
-            deployment_seconds / 3600 * policy.rates["fireworks_h100_usd_per_hour"]
-        )
+        actual_usd = deployment_seconds / 3600 * policy.rates["fireworks_h100_usd_per_hour"]
         receipt = finalize_spend(
             reservation,
             actual_usd=actual_usd,

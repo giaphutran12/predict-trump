@@ -1,0 +1,10 @@
+{
+  "cohort_id": "fixture-shadow-v1",
+  "mode": "shadow",
+  "scored": false,
+  "status": "open_shadow",
+  "poll_count": 1,
+  "persisted_probabilities": 1,
+  "timing_receipts": 1,
+  "idempotency_receipts": 1
+}

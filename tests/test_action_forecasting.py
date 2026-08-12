@@ -736,9 +736,7 @@ def _passing_action_baseline_report() -> dict:
         "promotion_gates": {
             "action_ontology": {
                 "metric": "brier",
-                "requirement": (
-                    "cutoff_safe_action_family_prior beats cutoff_safe_climatology"
-                ),
+                "requirement": ("cutoff_safe_action_family_prior beats cutoff_safe_climatology"),
                 "passed": True,
             }
         },
@@ -780,9 +778,7 @@ def test_paid_action_experts_reject_malformed_gate_receipts(
 
 
 def test_action_baseline_cli_forwards_history_window_setting() -> None:
-    args = build_parser().parse_args(
-        ["action-baseline", "--history-window-events", "17"]
-    )
+    args = build_parser().parse_args(["action-baseline", "--history-window-events", "17"])
 
     assert args.history_window_events == 17
 

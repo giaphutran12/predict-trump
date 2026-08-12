@@ -27,7 +27,9 @@ _DIALOGUE_TITLE = re.compile(
 )
 
 
-def _run_yt_dlp(arguments: list[str], timeout_seconds: int = 180) -> subprocess.CompletedProcess[str]:
+def _run_yt_dlp(
+    arguments: list[str], timeout_seconds: int = 180
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["yt-dlp", *arguments],
         check=True,
@@ -274,16 +276,12 @@ def export_next_utterance_sft(
     train_examples = [
         example
         for video in train_videos
-        for example in _chunk_video(
-            video, context_words=context_words, target_words=target_words
-        )
+        for example in _chunk_video(video, context_words=context_words, target_words=target_words)
     ]
     eval_examples = [
         example
         for video in eval_videos
-        for example in _chunk_video(
-            video, context_words=context_words, target_words=target_words
-        )
+        for example in _chunk_video(video, context_words=context_words, target_words=target_words)
     ]
 
     output_directory.mkdir(parents=True, exist_ok=True)

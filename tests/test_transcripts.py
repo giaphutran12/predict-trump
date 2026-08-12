@@ -21,9 +21,7 @@ def test_parses_json3_caption_segments(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    assert _parse_caption(caption) == [
-        {"start_ms": 100, "duration_ms": 900, "text": "Hello world"}
-    ]
+    assert _parse_caption(caption) == [{"start_ms": 100, "duration_ms": 900, "text": "Hello world"}]
 
 
 def test_utterance_export_splits_by_whole_video(tmp_path: Path) -> None:

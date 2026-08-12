@@ -52,9 +52,7 @@ def calculate_opening_vwap(
             continue
 
         opened_at = min(timestamp for timestamp, _, _ in usable)
-        opening_trades = [
-            item for item in usable if item[0] <= opened_at + window_seconds
-        ]
+        opening_trades = [item for item in usable if item[0] <= opened_at + window_seconds]
         total_size = sum(size for _, _, size in opening_trades)
         if total_size <= 0:
             continue
@@ -123,9 +121,7 @@ def enrich_opening_prices(
             if len(trades) >= trade_limit:
                 truncated_events.add(event_id)
                 continue
-            prices_by_condition.update(
-                calculate_opening_vwap(trades, window_hours=window_hours)
-            )
+            prices_by_condition.update(calculate_opening_vwap(trades, window_hours=window_hours))
 
     enriched: list[dict[str, Any]] = []
     matched = 0

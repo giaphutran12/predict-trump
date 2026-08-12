@@ -3,10 +3,12 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .action_forecasting import (
     ACTION_BASELINE_HISTORY_WINDOW_EVENTS,
     aggregate_expert_predictions,
@@ -22,6 +24,7 @@ from .archive import (
     enrich_archive_dates,
 )
 from .context_sensitivity import context_sensitivity_report
+from .contracts import OperatorError, terminal_receipt
 from .current_dialogue import build_current_dialogue_corpus, transcribe_gaggles
 from .dialogue import export_current_holdout_sft, export_dialogue_sft
 from .elevenlabs import transcribe_with_diarization
@@ -101,6 +104,12 @@ DEFAULT_ACTION_EXPERT_REPORT_PATH = Path("artifacts/action-expert-run.json")
 DEFAULT_ACTION_FORECASTS_PATH = Path("data/paper/action-forecasts.jsonl")
 
 logger = logging.getLogger(__name__)
+
+
+class _CurrentStderrHandler(logging.StreamHandler):
+    def emit(self, record: logging.LogRecord) -> None:
+        self.stream = sys.stderr
+        super().emit(record)
 
 
 def _collect(args: argparse.Namespace) -> None:
@@ -910,6 +919,12 @@ def build_parser() -> argparse.ArgumentParser:
         prog="predict-trump",
         description="Paper-only Trump action and mention-market forecasting research",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument("--json", dest="output_json", action="store_true")
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--workspace", type=Path, default=Path.cwd())
+    parser.add_argument("--no-color", action="store_true")
+    parser.add_argument("--debug", action="store_true")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     collect = subparsers.add_parser("collect", help="collect and normalize public market data")
@@ -1475,21 +1490,112 @@ def build_parser() -> argparse.ArgumentParser:
     graph_training.add_argument("--manifest-output", type=Path, required=True)
     graph_training.add_argument("--receipt", type=Path, required=True)
     graph_training.set_defaults(handler=_export_graph_conditioned_sft)
+    from .cli_cohort import register_cohort
+    from .cli_corpus import register_corpus
+    from .cli_evaluation import register_evaluation
+    from .cli_sources import register_sources
+
+    register_sources(subparsers)
+    register_corpus(subparsers)
+    register_cohort(subparsers)
+    register_evaluation(subparsers)
     return parser
 
 
 def main(argv: list[str] | None = None) -> None:
     package_logger = logging.getLogger("predict_trump")
-    if not package_logger.handlers:
-        handler = logging.StreamHandler()
-        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
-        package_logger.addHandler(handler)
+    for existing_handler in package_logger.handlers[:]:
+        if getattr(existing_handler, "_predict_trump_cli_handler", False):
+            package_logger.removeHandler(existing_handler)
+    handler = _CurrentStderrHandler(sys.stderr)
+    handler._predict_trump_cli_handler = True  # type: ignore[attr-defined]
+    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+    package_logger.addHandler(handler)
     package_logger.setLevel(logging.INFO)
     package_logger.propagate = False
     parser = build_parser()
-    args = parser.parse_args(argv)
+    effective_argv = list(argv) if argv is not None else sys.argv[1:]
+    try:
+        args = parser.parse_args(effective_argv)
+    except SystemExit as error:
+        if error.code == 2 and "--json" in effective_argv:
+            print(
+                json.dumps(
+                    terminal_receipt(
+                        run_id=None,
+                        status="failed",
+                        receipt_path=None,
+                        error_code="INVALID_INVOCATION",
+                        retryable=False,
+                        next_command="predict-trump --help",
+                    ),
+                    sort_keys=True,
+                )
+            )
+        raise
+    if args.debug:
+        package_logger.setLevel(logging.DEBUG)
     handler: Any = args.handler
-    handler(args)
+    try:
+        result = handler(args)
+    except OperatorError as error:
+        package_logger.error("%s", error)
+        if getattr(args, "output_json", False):
+            print(json.dumps(error.as_receipt(), ensure_ascii=False, sort_keys=True))
+        raise SystemExit(error.exit_code) from None
+    except KeyboardInterrupt:
+        receipt = terminal_receipt(
+            run_id=None,
+            status="interrupted",
+            receipt_path=None,
+            error_code="INTERRUPTED",
+            retryable=True,
+            next_command=None,
+        )
+        package_logger.error("INTERRUPTED: operation stopped after the last committed checkpoint")
+        if getattr(args, "output_json", False):
+            print(json.dumps(receipt, sort_keys=True))
+        raise SystemExit(130) from None
+    except (FileNotFoundError, TypeError, ValueError) as error:
+        if getattr(args, "debug", False):
+            raise
+        error_code = (
+            "UNKNOWN_SCHEMA_VERSION"
+            if "UNKNOWN_SCHEMA_VERSION" in str(error)
+            else "INVALID_CONFIGURATION"
+        )
+        exit_code = 5 if error_code == "UNKNOWN_SCHEMA_VERSION" else 2
+        package_logger.error("%s cause=%s", error_code, str(error))
+        if getattr(args, "output_json", False):
+            print(
+                json.dumps(
+                    terminal_receipt(
+                        run_id=None,
+                        status="failed",
+                        receipt_path=None,
+                        error_code=error_code,
+                        retryable=False,
+                        next_command="predict-trump doctor",
+                        details={"cause": str(error)},
+                    ),
+                    ensure_ascii=False,
+                    sort_keys=True,
+                )
+            )
+        raise SystemExit(exit_code) from None
+    if isinstance(result, dict):
+        human_output = result.pop("_human_output", None)
+        if human_output is not None and not getattr(args, "output_json", False):
+            print(human_output)
+            return
+        print(
+            json.dumps(
+                result,
+                ensure_ascii=False,
+                indent=None if getattr(args, "output_json", False) else 2,
+                sort_keys=True,
+            )
+        )
 
 
 if __name__ == "__main__":

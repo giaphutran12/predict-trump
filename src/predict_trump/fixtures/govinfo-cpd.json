@@ -1,0 +1,16 @@
+[
+  {
+    "packageId": "DCPD-DEMO-001",
+    "dateIssued": "2026-01-02",
+    "lastModified": "2026-01-02T18:00:00Z",
+    "title": "Remarks on Trade Policy",
+    "text": "The President discussed reciprocal tariffs, manufacturing, and negotiations with China."
+  },
+  {
+    "packageId": "DCPD-DEMO-002",
+    "dateIssued": "2026-01-05",
+    "lastModified": "2026-01-05T19:00:00Z",
+    "title": "Exchange With Reporters on Foreign Policy",
+    "text": "The President said a meeting with allied leaders remained under consideration."
+  }
+]

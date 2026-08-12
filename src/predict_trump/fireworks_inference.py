@@ -21,9 +21,7 @@ DEFAULT_SERVICE_TIER = "priority"
 def inference_rate_prefix(model: str, service_tier: str) -> str:
     if model == DEFAULT_MODEL:
         return (
-            "fireworks_kimi_k2p6_priority"
-            if service_tier == "priority"
-            else "fireworks_kimi_k2p6"
+            "fireworks_kimi_k2p6_priority" if service_tier == "priority" else "fireworks_kimi_k2p6"
         )
     if model == KIMI_K3_MODEL and service_tier == "standard":
         return "fireworks_kimi_k3"

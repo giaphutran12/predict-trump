@@ -1,5 +1,22 @@
 # Frozen results
 
+## Longitudinal evidence v1 implementation receipt
+
+Releases 1 and 2 now have a credential-free fixture proof spanning GovInfo CPD and Federal Register
+presidential documents, Evidence v2 normalization, bitemporal lookup, deterministic SQLite rebuild,
+eligible-manifest BM25, and a matched sparse retrieval ablation. The demo is an operational and
+leakage-integrity receipt only. Its tiny synthetic outcomes do not establish forecasting lift and
+cannot open paid inference or a scored cohort.
+
+The cohort lifecycle is shadow-only. It exhaustively paginates active markets rather than sampling
+ranked search, records timing and first-observation classification hashes, and stores no scored
+forecast. Outcomes become training labels only at authoritative `finalized_at`. Unresolved targets
+are excluded from proper scores and reported with coverage plus best and worst diagnostic bounds.
+
+The development gate remains closed unless a frozen real-data receipt shows at least 0.005 lower
+event-equal-weighted Brier score and a cluster-bootstrap upper bound below zero. No such claim is
+made by the offline demo.
+
 ## Operational verdict
 
 The primary product target is now the next meaningful action. A scope-corrected historical

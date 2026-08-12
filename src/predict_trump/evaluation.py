@@ -41,10 +41,14 @@ def split_by_event_time(
             event_id,
         ),
     )
-    split_index = max(1, min(len(ordered_event_ids) - 1, int(len(ordered_event_ids) * train_fraction)))
+    split_index = max(
+        1, min(len(ordered_event_ids) - 1, int(len(ordered_event_ids) * train_fraction))
+    )
     train_ids = set(ordered_event_ids[:split_index])
     eval_ids = set(ordered_event_ids[split_index:])
-    train = [row for event_id in ordered_event_ids if event_id in train_ids for row in grouped[event_id]]
+    train = [
+        row for event_id in ordered_event_ids if event_id in train_ids for row in grouped[event_id]
+    ]
     evaluation = [
         row for event_id in ordered_event_ids if event_id in eval_ids for row in grouped[event_id]
     ]
@@ -60,12 +64,16 @@ def score_probabilities(labels: list[int], probabilities: list[float]) -> dict[s
     if len(labels) != len(probabilities) or not labels:
         raise ValueError("labels and probabilities must be non-empty and have equal length")
     clipped = [_clip_probability(value) for value in probabilities]
-    brier = sum((probability - label) ** 2 for label, probability in zip(labels, clipped)) / len(labels)
+    brier = sum((probability - label) ** 2 for label, probability in zip(labels, clipped)) / len(
+        labels
+    )
     log_loss = -sum(
         label * math.log(probability) + (1 - label) * math.log(1 - probability)
         for label, probability in zip(labels, clipped)
     ) / len(labels)
-    accuracy = sum((probability >= 0.5) == bool(label) for label, probability in zip(labels, clipped)) / len(labels)
+    accuracy = sum(
+        (probability >= 0.5) == bool(label) for label, probability in zip(labels, clipped)
+    ) / len(labels)
     return {
         "brier": round(brier, 6),
         "log_loss": round(log_loss, 6),
@@ -82,18 +90,16 @@ def fit_market_blend_weight(
 ) -> float:
     if grid_steps <= 0:
         raise ValueError("grid_steps must be positive")
-    if not labels or len(labels) != len(market_probabilities) or len(labels) != len(
-        model_probabilities
+    if (
+        not labels
+        or len(labels) != len(market_probabilities)
+        or len(labels) != len(model_probabilities)
     ):
         raise ValueError("labels and probabilities must be non-empty and have equal length")
     return min(
         (step / grid_steps for step in range(grid_steps + 1)),
         key=lambda market_weight: sum(
-            (
-                market_weight * market_probability
-                + (1 - market_weight) * model_probability
-                - label
-            )
+            (market_weight * market_probability + (1 - market_weight) * model_probability - label)
             ** 2
             for label, market_probability, model_probability in zip(
                 labels, market_probabilities, model_probabilities, strict=True
@@ -248,8 +254,7 @@ def evaluate(rows: list[dict[str, Any]], train_fraction: float = 0.8) -> dict[st
             test_indices = [index for index in opening_indices if index not in calibration_indices]
             calibration_labels = [eval_labels[index] for index in calibration_indices]
             calibration_market = [
-                float(evaluation[index]["opening_yes_probability"])
-                for index in calibration_indices
+                float(evaluation[index]["opening_yes_probability"]) for index in calibration_indices
             ]
             test_labels = [eval_labels[index] for index in test_indices]
             test_market = [
@@ -263,11 +268,8 @@ def evaluate(rows: list[dict[str, Any]], train_fraction: float = 0.8) -> dict[st
                     [values[index] for index in calibration_indices],
                 )
                 blended_test = [
-                    market_weight * market_probability
-                    + (1 - market_weight) * values[index]
-                    for index, market_probability in zip(
-                        test_indices, test_market, strict=True
-                    )
+                    market_weight * market_probability + (1 - market_weight) * values[index]
+                    for index, market_probability in zip(test_indices, test_market, strict=True)
                 ]
                 blends[name] = {
                     "market_weight": market_weight,

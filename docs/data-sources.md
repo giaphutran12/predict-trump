@@ -4,6 +4,17 @@ This register separates sources that are safe to use now from promising sources 
 license, provenance, or timestamp checks. A large corpus is not useful if its historical cutoff
 cannot be reconstructed.
 
+The machine-readable source of truth is [`config/sources.toml`](../config/sources.toml). Its 42
+rows include admitted, context-only, discovery-only, and blocked sources so that a missing policy
+cannot silently become permission. Each row freezes canonical domain, access method, terms URL,
+license label, allowed roles, priority, required timestamps, correction policy, rate limit, overlap
+group, and notes. Text enters evidence only when both admission state and requested role allow it.
+
+Release 2 activates only two official adapters: GovInfo CPD and Federal Register presidential
+documents. APP documents and pool reports, Twitter, Truth Social, and every later family remain
+uncollected in this release even when listed for future review. Network reachability is checked only
+through the explicit `sources probe` command.
+
 ## Use now
 
 ### Polymarket public events and markets
@@ -19,8 +30,8 @@ cannot be reconstructed.
   turn overrides the parent event's broad end date.
 - **Cutoff rule:** `observed_at` for the market snapshot must be no later than the forecast context
   cutoff. Prices or volumes captured later are future information and the slate is rejected. In
-  historical evaluation, a resolved label becomes eligible only at `market_closed_at`; the market
-  deadline alone does not prove that its outcome was already public.
+  longitudinal evaluation, a label becomes eligible only at the authoritative resolution
+  artifact's `finalized_at`; neither `market_closed_at` nor the market deadline proves availability.
 - **Limits:** the API corpus reflects what traders chose to list. It is a market-compatible action
   ontology, not a complete theory of presidential behavior.
 
@@ -50,6 +61,16 @@ cannot be reconstructed.
 - **Source:** <https://www.govinfo.gov/help/cpd>
 - **Implementation rule:** preserve package ID, document ID, issue date, first-seen timestamp, and
   source URL. Never replace an old snapshot silently when GovInfo corrects a document.
+
+### Federal Register presidential documents
+
+- **Role:** highest-value official-action source for executive orders, memoranda, proclamations,
+  and determinations.
+- **Source:** <https://www.federalregister.gov/developers/documentation/api/v1>
+- **Cutoff fields:** signing date when supplied, publication date, public-availability evidence,
+  and project ingestion time.
+- **Implementation rule:** the document number is the source-native logical ID. Corrected content
+  appends a version rather than rewriting an earlier artifact.
 
 ### CNN/Stiles Truth Social archive
 

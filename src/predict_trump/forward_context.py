@@ -29,8 +29,7 @@ def build_forward_context(
     eligible_posts = [
         row
         for row in posts
-        if str(row.get("content") or "").strip()
-        and _instant(row.get("created_at")) <= cutoff
+        if str(row.get("content") or "").strip() and _instant(row.get("created_at")) <= cutoff
     ]
     eligible_posts.sort(key=lambda row: _instant(row["created_at"]))
     recent_posts = [
@@ -68,9 +67,7 @@ def build_forward_context(
         },
         "market_evaluation": {
             "active_market_rows": len(active_markets),
-            "active_events": len(
-                {str(row.get("event_id") or "") for row in active_markets}
-            ),
+            "active_events": len({str(row.get("event_id") or "") for row in active_markets}),
             "market_phrases_withheld_from_generation_context": True,
         },
         "leakage_contract": {

@@ -14,9 +14,7 @@ _MONTHLY_SITEMAP = re.compile(
     r"https://trumpwhitehouse\.archives\.gov/sitemap/"
     r"sitemap-pt-briefing-statement-(\d{4}-\d{2})\.xml"
 )
-_ARTICLE_URL = re.compile(
-    r"https://trumpwhitehouse\.archives\.gov/briefings-statements/[^\s]+/"
-)
+_ARTICLE_URL = re.compile(r"https://trumpwhitehouse\.archives\.gov/briefings-statements/[^\s]+/")
 _TRUMP_REMARKS_SLUG = re.compile(
     r"/remarks-(?:by-)?president-(?:donald-j-)?trump(?:-|/)", re.IGNORECASE
 )
@@ -46,9 +44,7 @@ def _batched(values: list[str], size: int) -> list[list[str]]:
 
 def discover_archive_transcript_urls(batch_size: int = 12) -> list[dict[str, Any]]:
     index = _tinyfish_fetch([ARCHIVE_SITEMAP_URL], output_format="markdown")
-    index_text = "\n".join(
-        str(result.get("text") or "") for result in index.get("results") or []
-    )
+    index_text = "\n".join(str(result.get("text") or "") for result in index.get("results") or [])
     sitemap_urls = sorted({match.group(0) for match in _MONTHLY_SITEMAP.finditer(index_text)})
     if not sitemap_urls:
         raise RuntimeError("no briefing-statement sitemaps were discovered")
@@ -174,9 +170,7 @@ def collect_archive_transcripts(
             for turn in transcript["turns"]
         ),
         "trump_turns": sum(
-            turn["speaker"] == "trump"
-            for transcript in transcripts
-            for turn in transcript["turns"]
+            turn["speaker"] == "trump" for transcript in transcripts for turn in transcript["turns"]
         ),
         "failures": failures,
         "output": str(output_path),

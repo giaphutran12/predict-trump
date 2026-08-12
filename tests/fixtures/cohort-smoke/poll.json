@@ -1,0 +1,19 @@
+{
+  "forecast_started_at": "2026-08-13T00:00:05Z",
+  "forecast_issued_at": "2026-08-13T00:00:30Z",
+  "snapshot_at": "2026-08-13T00:00:10Z",
+  "markets": [
+    {
+      "id": "fixture-market-1",
+      "conditionId": "fixture-condition-1",
+      "event_id": "fixture-event-1",
+      "question": "Will Trump sign a tariff order by August 20?",
+      "description": "Resolves from the signed order published by the Federal Register.",
+      "endDate": "2026-08-20T00:00:00Z",
+      "active": true,
+      "closed": false,
+      "outcomes": "[\"Yes\", \"No\"]",
+      "outcomePrices": "[\"0.40\", \"0.60\"]"
+    }
+  ]
+}

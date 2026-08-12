@@ -1,6 +1,6 @@
 [project]
 name = "predict-trump"
-version = "0.1.0"
+version = "0.2.0"
 description = "Leakage-safe research pipeline for forecasting Trump's next meaningful action"
 readme = "README.md"
 requires-python = ">=3.12"

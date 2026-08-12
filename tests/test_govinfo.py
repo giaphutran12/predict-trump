@@ -5,6 +5,7 @@ from predict_trump.govinfo import (
     is_dialogue_package,
     parse_govinfo_dialogue,
 )
+from predict_trump.official_sources import discover_govinfo_cpd_packages
 
 
 def test_selects_only_behavioral_dialogue_titles() -> None:
@@ -105,12 +106,37 @@ def test_discovery_follows_govinfo_next_page_without_losing_query() -> None:
         )
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        packages = discover_govinfo_packages(
-            "2026-01-01", "2026-02-28", page_size=1, client=client
-        )
+        packages = discover_govinfo_packages("2026-01-01", "2026-02-28", page_size=1, client=client)
 
     assert [row["packageId"] for row in packages] == ["DCPD-FIRST", "DCPD-SECOND"]
     assert requests[1].url.params["offsetMark"] == "cursor"
     assert requests[1].url.params["pageSize"] == "1"
     assert "X-Api-Key" in requests[1].headers
     assert "api_key" not in requests[1].url.params
+
+
+def test_new_cpd_discovery_keeps_non_dialogue_packages_without_changing_legacy() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "packages": [
+                    {
+                        "packageId": "DCPD-DIALOGUE",
+                        "dateIssued": "2026-01-01",
+                        "title": "Exchange With Reporters",
+                    },
+                    {
+                        "packageId": "DCPD-ACTION",
+                        "dateIssued": "2026-01-02",
+                        "title": "Executive Order on Trade",
+                    },
+                ]
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        packages, receipt = discover_govinfo_cpd_packages("2026-01-01", "2026-01-02", client=client)
+
+    assert [row["packageId"] for row in packages] == ["DCPD-DIALOGUE", "DCPD-ACTION"]
+    assert receipt["pages"] == 1
