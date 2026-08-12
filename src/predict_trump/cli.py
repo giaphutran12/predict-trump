@@ -191,6 +191,11 @@ def _relationship_evidence_for_actions(
     context: dict[str, Any],
     args: argparse.Namespace,
 ) -> dict[str, list[dict[str, Any]]]:
+    if not active:
+        logger.info(
+            "relationship graph skipped because no cutoff-safe action markets were selected"
+        )
+        return {}
     if not args.graph_train.exists() or not args.graph_train_manifest.exists():
         logger.warning(
             "relationship graph skipped because inputs are missing train=%s manifest=%s",
@@ -243,6 +248,7 @@ def _build_action_slates(args: argparse.Namespace) -> None:
         active,
         context,
         max_candidates_per_horizon=args.max_candidates_per_horizon,
+        allow_post_cutoff_markets_for_audit=args.allow_post_cutoff_markets_for_audit,
     )
     selected_market_ids = {
         str(candidate["market_id"]) for slate in draft_slates for candidate in slate["candidates"]
@@ -256,6 +262,7 @@ def _build_action_slates(args: argparse.Namespace) -> None:
         context,
         relationship_evidence=relationship_evidence,
         max_candidates_per_horizon=args.max_candidates_per_horizon,
+        allow_post_cutoff_markets_for_audit=args.allow_post_cutoff_markets_for_audit,
     )
     prompts = build_expert_prompt_records(slates, prompt_version=args.prompt_version)
     slate_count = write_jsonl(args.slates_output, slates)
@@ -299,8 +306,13 @@ def _run_action_experts(args: argparse.Namespace) -> None:
 def _aggregate_action_experts(args: argparse.Namespace) -> None:
     reports = aggregate_expert_predictions(
         list(read_jsonl(args.slates)),
+        list(read_jsonl(args.prompts)),
         list(read_jsonl(args.predictions)),
         minimum_experts=args.minimum_experts,
+        allow_legacy_unhashed_predictions_for_audit=(
+            args.allow_legacy_unhashed_predictions_for_audit
+        ),
+        allow_invalid_inputs_for_audit=args.allow_invalid_inputs_for_audit,
     )
     count = write_jsonl(args.output, reports)
     receipt = {
@@ -962,6 +974,7 @@ def build_parser() -> argparse.ArgumentParser:
     action_slates.add_argument("--graph-lookback-days", type=int, default=3650)
     action_slates.add_argument("--max-candidates-per-horizon", type=int, default=6)
     action_slates.add_argument("--prompt-version", choices=("v1", "v2", "v3"), default="v3")
+    action_slates.add_argument("--allow-post-cutoff-markets-for-audit", action="store_true")
     action_slates.add_argument("--slates-output", type=Path, default=DEFAULT_ACTION_SLATES_PATH)
     action_slates.add_argument("--prompts-output", type=Path, default=DEFAULT_ACTION_PROMPTS_PATH)
     action_slates.set_defaults(handler=_build_action_slates)
@@ -993,10 +1006,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="pool specialist probability distributions into paper-only action forecasts",
     )
     action_aggregate.add_argument("--slates", type=Path, default=DEFAULT_ACTION_SLATES_PATH)
+    action_aggregate.add_argument("--prompts", type=Path, default=DEFAULT_ACTION_PROMPTS_PATH)
     action_aggregate.add_argument(
         "--predictions", type=Path, default=DEFAULT_ACTION_PREDICTIONS_PATH
     )
     action_aggregate.add_argument("--minimum-experts", type=int, default=6)
+    action_aggregate.add_argument(
+        "--allow-legacy-unhashed-predictions-for-audit", action="store_true"
+    )
+    action_aggregate.add_argument("--allow-invalid-inputs-for-audit", action="store_true")
     action_aggregate.add_argument("--output", type=Path, default=DEFAULT_ACTION_FORECASTS_PATH)
     action_aggregate.set_defaults(handler=_aggregate_action_experts)
 

@@ -4,7 +4,7 @@
 
 The primary product target is now the next meaningful action. A scope-corrected historical
 baseline failed its offline gate, and the first live ensemble did not earn trust. It remains a
-timestamped paper forecast awaiting resolution, not evidence for paid expansion.
+timestamped but invalid audit artifact, not a forward forecast or evidence for paid expansion.
 
 The next-reply benchmark and compact relationship graph remain useful evidence components. Kimi
 K2.6 is still the best measured next-reply system, but that does not make it a validated action
@@ -53,7 +53,15 @@ This call was made after the broad diagnostic passed but before the major-only s
 audit invalidated the promotion decision. The run is preserved because deleting an inconvenient
 result would damage the paper trail; no repeat or paid expansion is justified.
 
-| Horizon | Highest-probability v1 outcome | First-action probability | Independent market reference |
+A later cutoff audit found two additional invalidators. The market snapshot was observed at
+`2026-08-12T11:00:34.209684+00:00`, about 14 hours after the stated context cutoff, and the legacy
+prediction rows did not record prompt hashes at request time. Parent-event deadlines had also been
+preferred over child-market deadlines, which could omit valid near-term candidates. The stored
+reports now say `valid_forward_forecast=false` and `observe_invalid_audit_only`. Future code prefers
+child deadlines, rejects post-cutoff market snapshots, and verifies each response against the exact
+prompt SHA-256 before aggregation.
+
+| Invalid legacy horizon | Highest-probability v1 output | First-action probability | Independent market reference |
 |---|---|---:|---|
 | Next 7 days | None of the listed actions | 0.8827 | UFC 330 attendance market: 0.0550 |
 | Next 30 days | None of the listed actions | 0.3278 | Putin meeting market: 0.0155 |

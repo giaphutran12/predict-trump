@@ -31,6 +31,8 @@ relationship history are supporting signals.
      takes no other meaningful action.
    - Changing the cutoff, horizon, or candidates changes the slate ID. Prompt version and SHA-256
      bind the probability contract, so old predictions cannot silently attach to a new question.
+   - Every market row needs an `observed_at` timestamp no later than the context cutoff. Child
+     market deadlines take precedence over broader parent-event deadlines.
 4. **Context-first specialist ensemble**
    - Six roles receive the same frozen slate: behavioral memory, speech/social, executive policy,
      diplomacy/security, political/legal, and market calibration.
@@ -121,6 +123,8 @@ earlier two-epoch experiment collapsed answer length.
 - A source published after the prediction cutoff is forbidden.
 - A market snapshot, action slate, expert prediction, and eventual outcome keep separate
   timestamps. Later prices and outcomes cannot enter an earlier prompt.
+- A post-cutoff or untimestamped market snapshot is rejected. An expert response without the exact
+  prompt hash is rejected. Audit-only legacy overrides mark the result invalid rather than usable.
 - A speech's transcript can train later examples, never its own prediction.
 - Markets from the same event stay in one split.
 - Early-resolved Yes markets from unfinished parent events are excluded until the event closes.

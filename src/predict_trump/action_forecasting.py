@@ -337,7 +337,7 @@ def normalize_action_market(
     if not bool(market.get("closed")) and not bool(market.get("active", True)):
         return None
     market_opened_at = market.get("startDate") or market.get("createdAt")
-    event_ends_at = event.get("endDate") or market.get("endDate") or market.get("closedTime")
+    event_ends_at = market.get("endDate") or event.get("endDate") or market.get("closedTime")
     opened = _instant(market_opened_at)
     ended = _instant(event_ends_at)
     lead_hours = (
@@ -579,12 +579,19 @@ def _evidence_id(prefix: str, value: str) -> str:
     return f"{prefix}:{hashlib.sha256(value.encode()).hexdigest()[:12]}"
 
 
+def _prompt_sha256(messages: list[dict[str, Any]]) -> str:
+    return hashlib.sha256(
+        json.dumps(messages, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
 def build_action_slates(
     active_markets: list[dict[str, Any]],
     context: dict[str, Any],
     *,
     relationship_evidence: dict[str, list[dict[str, Any]]] | None = None,
     max_candidates_per_horizon: int = 6,
+    allow_post_cutoff_markets_for_audit: bool = False,
 ) -> list[dict[str, Any]]:
     if max_candidates_per_horizon <= 0:
         raise ValueError("max_candidates_per_horizon must be positive")
@@ -595,6 +602,7 @@ def build_action_slates(
     current_events = list(generation_context.get("current_events") or [])
     recent_posts = list(generation_context.get("recent_truth_social_posts") or [])
     by_horizon: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
+    rejected_market_snapshots = 0
     for market in active_markets:
         is_major_action = bool(
             market.get(
@@ -604,6 +612,11 @@ def build_action_slates(
         )
         if not is_major_action:
             continue
+        market_observed_at = _instant(market.get("observed_at"))
+        if market_observed_at is None or market_observed_at > cutoff:
+            rejected_market_snapshots += 1
+            if not allow_post_cutoff_markets_for_audit:
+                continue
         horizon = adaptive_horizon(
             cutoff=cutoff,
             deadline=market.get("event_ends_at"),
@@ -660,6 +673,7 @@ def build_action_slates(
                 {
                     "candidate_id": candidate_id,
                     "market_id": row.get("market_id"),
+                    "market_observed_at": row.get("observed_at"),
                     "question": row.get("market_question"),
                     "action_family": row.get("action_family"),
                     "primary_expert": row.get("primary_expert"),
@@ -683,6 +697,16 @@ def build_action_slates(
                 )
         outcome_ids = [row["candidate_id"] for row in candidates] + ["no_major_action"]
         slate_id = _evidence_id("slate", f"{cutoff.isoformat()}|{horizon}|{'|'.join(outcome_ids)}")
+        market_observed_times = [
+            _instant(candidate.get("market_observed_at")) for candidate in candidates
+        ]
+        missing_market_observed_at = sum(value is None for value in market_observed_times)
+        post_cutoff_markets = sum(
+            value is not None and value > cutoff for value in market_observed_times
+        )
+        known_market_observed_times = [
+            value for value in market_observed_times if value is not None
+        ]
         slates.append(
             {
                 "slate_version": ACTION_SLATE_VERSION,
@@ -699,6 +723,16 @@ def build_action_slates(
                 ),
                 "candidates": candidates,
                 "outcome_ids": outcome_ids,
+                "input_audit": {
+                    "cutoff_safe": missing_market_observed_at == 0 and post_cutoff_markets == 0,
+                    "missing_market_observed_at": missing_market_observed_at,
+                    "post_cutoff_market_count": post_cutoff_markets,
+                    "latest_market_observed_at": (
+                        max(known_market_observed_times).isoformat()
+                        if known_market_observed_times
+                        else None
+                    ),
+                },
                 "evidence": {
                     "current_events": evidence_events,
                     "recent_trump_posts": evidence_posts,
@@ -714,6 +748,12 @@ def build_action_slates(
         sum(len(row["candidates"]) for row in slates),
         sum(len(row["evidence"]["relationship_history"]) for row in slates),
     )
+    if rejected_market_snapshots:
+        logger.warning(
+            "action market snapshots newer than cutoff count=%d allowed_for_audit=%s",
+            rejected_market_snapshots,
+            allow_post_cutoff_markets_for_audit,
+        )
     return slates
 
 
@@ -727,6 +767,9 @@ def build_expert_prompt_records(
         for expert_id, expert in EXPERTS.items():
             prompt_slate = json.loads(json.dumps(slate))
             if prompt_version == "v1":
+                prompt_slate.pop("input_audit", None)
+                for candidate in prompt_slate.get("candidates", []):
+                    candidate.pop("market_observed_at", None)
                 for evidence in prompt_slate.get("evidence", {}).get("relationship_history", []):
                     evidence.pop("evidence_id", None)
             if prompt_version in {"v1", "v2"}:
@@ -782,11 +825,7 @@ def build_expert_prompt_records(
                     "content": json.dumps(prompt_slate, ensure_ascii=False, sort_keys=True),
                 },
             ]
-            prompt_sha256 = hashlib.sha256(
-                json.dumps(
-                    messages, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-                ).encode()
-            ).hexdigest()
+            prompt_sha256 = _prompt_sha256(messages)
             records.append(
                 {
                     "slate_id": slate["slate_id"],
@@ -838,13 +877,22 @@ def _prediction_payload(row: dict[str, Any]) -> dict[str, Any]:
 
 def aggregate_expert_predictions(
     slates: list[dict[str, Any]],
+    prompts: list[dict[str, Any]],
     predictions: list[dict[str, Any]],
     *,
     minimum_experts: int = 2,
+    allow_legacy_unhashed_predictions_for_audit: bool = False,
+    allow_invalid_inputs_for_audit: bool = False,
 ) -> list[dict[str, Any]]:
     if minimum_experts < 1:
         raise ValueError("minimum_experts must be positive")
     slate_by_id = {str(row["slate_id"]): row for row in slates}
+    prompt_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    for prompt in prompts:
+        key = (str(prompt.get("slate_id") or ""), str(prompt.get("expert_id") or ""))
+        if key in prompt_by_key:
+            raise ValueError(f"duplicate expert prompt: {key}")
+        prompt_by_key[key] = prompt
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in predictions:
         payload = _prediction_payload(row)
@@ -854,6 +902,26 @@ def aggregate_expert_predictions(
             raise ValueError(f"unknown slate_id: {slate_id}")
         if expert_id not in EXPERTS:
             raise ValueError(f"unknown expert_id: {expert_id}")
+        prompt = prompt_by_key.get((slate_id, expert_id))
+        if prompt is None:
+            raise ValueError(f"missing expert prompt for {slate_id}/{expert_id}")
+        expected_prompt_hash = str(prompt.get("prompt_sha256") or "")
+        if not expected_prompt_hash:
+            raise ValueError(f"expert prompt has no SHA-256 binding for {slate_id}/{expert_id}")
+        prompt_messages = prompt.get("messages")
+        if not isinstance(prompt_messages, list):
+            raise TypeError(f"expert prompt has no messages for {slate_id}/{expert_id}")
+        if _prompt_sha256(prompt_messages) != expected_prompt_hash:
+            raise ValueError(f"expert prompt artifact hash mismatch for {slate_id}/{expert_id}")
+        prediction_prompt_hash = str(payload.get("prompt_sha256") or "")
+        if not prediction_prompt_hash:
+            if not allow_legacy_unhashed_predictions_for_audit:
+                raise ValueError(f"expert prediction has no prompt hash for {slate_id}/{expert_id}")
+            prompt_verified_at_request = False
+        elif prediction_prompt_hash != expected_prompt_hash:
+            raise ValueError(f"expert prediction prompt hash mismatch for {slate_id}/{expert_id}")
+        else:
+            prompt_verified_at_request = True
         expected = set(slate_by_id[slate_id]["outcome_ids"])
         candidate_probabilities = payload.get("candidate_probabilities")
         if isinstance(candidate_probabilities, dict):
@@ -908,6 +976,7 @@ def aggregate_expert_predictions(
                 "confidence": min(1.0, max(0.0, float(payload.get("confidence", 1.0)))),
                 "probabilities": probabilities,
                 "probability_contract": probability_contract,
+                "prompt_verified_at_request": prompt_verified_at_request,
                 "cited_evidence_ids": cited_evidence_ids,
                 "invalid_evidence_ids": invalid_evidence_ids,
                 "evidence_validity": evidence_validity,
@@ -928,6 +997,10 @@ def aggregate_expert_predictions(
         if len(probability_contracts) != 1:
             raise ValueError(f"slate {slate_id} mixes incompatible probability contracts")
         probability_contract = next(iter(probability_contracts))
+        input_audit = slate.get("input_audit") or {}
+        cutoff_safe = input_audit.get("cutoff_safe") is True
+        if not cutoff_safe and not allow_invalid_inputs_for_audit:
+            raise ValueError(f"slate {slate_id} failed its cutoff-safety audit")
         totals = {outcome_id: 0.0 for outcome_id in slate["outcome_ids"]}
         weights = 0.0
         values: dict[str, list[float]] = defaultdict(list)
@@ -1001,6 +1074,9 @@ def aggregate_expert_predictions(
         invalid_evidence_citations = sum(len(row["invalid_evidence_ids"]) for row in expert_rows)
         max_expert_range = max(disagreement.values(), default=0.0)
         max_market_gap = max(market_gaps, default=0.0)
+        prompt_verified_count = sum(bool(row["prompt_verified_at_request"]) for row in expert_rows)
+        legacy_unhashed_count = len(expert_rows) - prompt_verified_count
+        valid_forward_forecast = cutoff_safe and legacy_unhashed_count == 0
         reports.append(
             {
                 "generated_at": datetime.now(UTC).isoformat(),
@@ -1019,6 +1095,12 @@ def aggregate_expert_predictions(
                         not row["invalid_evidence_ids"] for row in expert_rows
                     ),
                     "max_expert_probability_range": max_expert_range,
+                },
+                "input_audit": input_audit,
+                "prompt_audit": {
+                    "verified_at_request_count": prompt_verified_count,
+                    "legacy_unhashed_count": legacy_unhashed_count,
+                    "valid": legacy_unhashed_count == 0,
                 },
                 "market_comparison": {
                     "comparable_contract": probability_contract
@@ -1042,8 +1124,11 @@ def aggregate_expert_predictions(
                     else "Forward outcomes are still required before this ensemble is trusted."
                 ),
                 "entropy": entropy,
+                "valid_forward_forecast": valid_forward_forecast,
                 "validated_edge": False,
-                "paper_action": "observe_only",
+                "paper_action": (
+                    "observe_only" if valid_forward_forecast else "observe_invalid_audit_only"
+                ),
                 "actionable": False,
                 "paper_trading_only": True,
                 "order_placed": False,

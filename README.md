@@ -22,8 +22,11 @@ The first frozen action snapshot produced one 7-day slate and one 30-day slate. 
 distributions selected `no_major_action`, which means none of the listed candidates, not that Trump
 will do nothing. Those first-action distributions are not directly comparable with independent
 Polymarket probabilities by deadline, and 7 of 12 model responses drifted from their assigned
-specialist identity. Every forecast is therefore `observe_only`, `actionable=false`, and
-`order_placed=false`. The default v3 contract now forecasts every market independently.
+specialist identity. A later audit also found that its market snapshot was 14 hours newer than the
+stated context cutoff and its response rows predated prompt hashes. It is now explicitly
+`valid_forward_forecast=false`, `paper_action=observe_invalid_audit_only`, `actionable=false`, and
+`order_placed=false`. The default v3 contract forecasts every market independently and fails closed
+on cutoff or prompt-hash drift.
 
 Kimi K2.6 with compact relationship memory remains the best measured next-reply component. Its
 graph context nearly doubled proper-name recall. The graph-conditioned Qwen3 8B fine-tune remained
@@ -100,6 +103,7 @@ uv run predict-trump build-relationship-graph --train data/fireworks/v2/final-di
 uv run predict-trump graph-retrieval-ablation --train data/fireworks/v2/final-dialogue-train.jsonl --train-manifest data/fireworks/v2/final-dialogue-train.manifest.jsonl --eval data/fireworks/v2/final-dialogue-combined-balanced-200.jsonl --eval-manifest data/fireworks/v2/final-dialogue-combined-balanced-200.manifest.jsonl
 uv run predict-trump collect-actions --query Trump --max-pages 30
 uv run predict-trump action-baseline
+uv run predict-trump build-forward-context
 uv run predict-trump build-action-slates --max-candidates-per-horizon 6
 uv run predict-trump run-action-experts --service-tier standard --max-tokens 700
 uv run predict-trump aggregate-action-experts --minimum-experts 6
@@ -115,6 +119,8 @@ aggregation fails closed rather than joining predictions to a different question
 The paid v1 run occurred before the major-only scope audit exposed the failed gate. It is retained
 as a paper research receipt, not justification for another paid run. `run-action-experts` now
 fails closed while `artifacts/action-baseline.json` reports that failed major-action gate.
+The two `--allow-*-for-audit` flags exist only to reconstruct that invalid legacy receipt; normal
+forecast generation rejects post-cutoff markets and unhashed predictions.
 
 `export-current-holdout-sft` keeps the primary GovInfo holdout frozen and writes post-cutoff
 additional-source examples to `final-dialogue-auxiliary-eval.jsonl` for a separate robustness
