@@ -77,21 +77,25 @@ admitted to training.
 
 ## Temporal retrieval experiment
 
-Do not build a full knowledge graph first. Establish retrieval lift in this order:
+The project established retrieval lift in this order:
 
 1. Fine-tuned model with no retrieval.
 2. Cutoff-filtered BM25 retrieval.
 3. BM25 plus dense retrieval and reranking.
 4. Hybrid retrieval plus one-hop temporal adjacency.
 
-The lightweight graph may contain `utterance`, `event`, `person`, `organization`, `place`, `topic`,
-`post`, and `market_question` nodes. Allowed edges include `spoke_at`, `asked_by`, `met_with`,
-`mentioned`, `responded_to`, `holds_role`, `about_topic`, and `before`.
-
-Every item and relationship stores `occurred_at`, `published_at`, `first_seen_at`, source URL,
-confidence, and extraction version. A relationship unavailable at the simulated prediction cutoff
-is excluded even if it is known today.
+The admitted v1 graph is deliberately narrower than that design space. It contains entity nodes
+and public-exchange evidence nodes. Its only relations are `asked_about` and
+`responded_with_entity`. Every edge stores event time, publication time, source URL, confidence,
+and extraction version. Evidence unavailable at the simulated prediction cutoff is excluded even
+if it is known today. Richer relations such as `met_with` or `holds_role` require a separate dated
+source before they may enter the graph.
 
 Keep the graph layer only if a frozen ablation shows either at least 5 percentage points of
 entity recall at 20 improvement or at least 0.005 lower mention-market Brier score, with no
 calibration regression. Otherwise, the simpler hybrid retriever wins.
+
+The first admitted graph passed the entity gate on the frozen 200-case exam. Among 42 examples
+whose real answer introduced a graph-known entity absent from the prompt, BM25 macro recall at 20
+was 0.4643 and graph retrieval was 0.6341, a 0.1698 lift. The graph is therefore retained as an
+optional context index. It has not established a prediction-market edge.

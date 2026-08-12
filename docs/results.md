@@ -7,14 +7,13 @@ Qwen3 8B baseline on the primary event-balanced holdout, remained coherent in fo
 and avoided the severe short-answer collapse observed in the first fine-tune. This is a model
 selection result, not a trading claim.
 
-The second fine-tune completed successfully but could not be scored. Fireworks returned the same
-provider-side `INTERNAL` error on its single bounded Qwen3.5 9B deployment attempt that it returned
-on both untuned control attempts. The deployment failed before inference, generated zero examples,
-and was deleted. No retry was made. An independent account query found zero remaining
-`trump-eval-*` deployments.
+The compact relationship-memory system is the measured winner. It nearly doubled proper-name
+recall over the same Kimi K2.6 model without graph context. The graph-conditioned Qwen3 8B
+fine-tune completed and served all 200 frozen examples, but it did not convert the graph evidence
+into better predictions. It remained too terse and was rejected.
 
-Total committed provider spend at the end of the experiment is **$16.425695**, against the $100
-hard cap. No real-money trading path exists in the repository.
+Total conservatively committed provider spend at the end of the experiment is **$23.587236**,
+against the $100 hard cap. No real-money trading path exists in the repository.
 
 ## Model-selection contract
 
@@ -87,8 +86,53 @@ training data or selection criteria.
 
 Cutoff-filtered BM25 context did not produce a proven lift over Kimi without retrieval on the
 earlier frozen experiment. Its unigram change was -0.0017 and its ROUGE-L change was +0.0051, with
-both 95% intervals crossing zero. A knowledge graph is therefore deferred until a simpler retriever
-shows measurable incremental value.
+both 95% intervals crossing zero. A knowledge graph was therefore deferred at that stage until its
+own frozen retrieval test could clear a predeclared gate.
+
+### Temporal relationship-memory follow-up
+
+The evidence-gated follow-up passed. The graph contains 1,690 person identities and 5,741 other
+entity or organization identities over 24,348 historical exchanges, connected by 87,439 dated,
+source-cited `asked_about` and `responded_with_entity` edges. It does not encode inferred friendship
+or influence.
+
+On the frozen 200-case exam, 42 examples contained a graph-known entity in the real response that
+was absent from the prompt. BM25 recalled 46.4% of those entities at 20; one-hop graph retrieval
+recalled 63.4%, a 17.0 percentage-point macro lift. It cleared the predeclared 5-point gate.
+
+A large six-item context packet improved several aggregate point estimates but hurt the primary
+source split. Reducing the packet to three 40-word evidence excerpts produced the useful result:
+
+| Kimi K2.6 context | Unigram F1 | Bigram F1 | ROUGE-L | Number recall | Name recall |
+|---|---:|---:|---:|---:|---:|
+| No relationship memory | 0.1458 | 0.0288 | 0.0978 | 0.0215 | 0.0882 |
+| Compact relationship memory | **0.1483** | **0.0400** | **0.1094** | **0.0253** | **0.1797** |
+
+The name-recall delta was +0.0915 with a source-event clustered 95% interval of +0.0185 to
++0.1736. Unigram, bigram, and ROUGE-L point estimates improved, but their full-set intervals still
+crossed zero. On the later diarized-video half, bigram F1 and ROUGE-L improved significantly.
+
+### Graph-conditioned fine-tune result
+
+The one-epoch graph-conditioned Qwen3 8B tune used all 24,348 original examples plus 3,662
+deterministically interleaved graph-conditioned examples. Every injected evidence item was
+strictly earlier than the example it conditioned. The 28,010-example dataset contained 10,328,700
+provider-counted tokens. Fireworks reported an estimated training charge of $4.749630; the local
+ledger conservatively retained the full $5.164350 reservation.
+
+The model served all 200 frozen examples, and its temporary H100 deployment was deleted. It did
+not beat either the earlier Qwen3 8B tune or Kimi with compact graph context:
+
+| Frozen 200-case system | Words | Unigram F1 | Bigram F1 | ROUGE-L | Number recall | Name recall |
+|---|---:|---:|---:|---:|---:|---:|
+| Kimi K2.6 plus compact graph | 49.1 | **0.1483** | **0.0400** | **0.1094** | **0.0253** | **0.1797** |
+| Graph-conditioned Qwen3 8B | 19.7 | 0.1112 | 0.0279 | 0.1078 | 0.0000 | 0.0196 |
+
+Against Kimi with compact graph context, the tuned model's unigram delta was -0.0370 with a
+source-event clustered 95% interval of -0.0680 to -0.0027. Its proper-name recall delta was
+-0.1601 with an interval of -0.2578 to -0.0692. The new tune partially recovered answer length
+from the earlier tune's 11.1 words, but it did not recover content or entity fidelity. It is a
+failed candidate, not the operational model.
 
 ## Prediction-market result
 

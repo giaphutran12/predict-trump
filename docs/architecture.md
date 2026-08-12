@@ -27,6 +27,10 @@ from this model; they are not the model's primary training target.
    - Every retrieved item carries a source URL and publication timestamp.
    - The first ablation is cutoff-filtered BM25 over earlier dialogue and immutable Truth Social
      posts. Dense retrieval and graph adjacency are admitted only if they beat this frozen rung.
+   - The admitted graph remains a bipartite evidence index: dated public exchanges connect to
+     people and entities through `asked_about` and `responded_with_entity`. One-hop traversal may
+     find earlier exchanges through shared entities, but co-occurrence never becomes a friendship,
+     influence, or private-knowledge claim.
 4. **Generation and market projection**
    - Sample many plausible next utterances from the tuned model.
    - Apply the exact market resolution rule to every sample.
@@ -53,6 +57,20 @@ events rather than pretending adjacent questions from one appearance are indepen
 Semantic similarity is diagnostic only. A continuation can sound Trump-like while predicting
 the wrong topic, person, number, or decision. Model selection therefore reports both full-token
 overlap and a standard English stop-word-filtered content-token score.
+
+## Relationship memory and weights
+
+The model weights are behavioral compression; the temporal graph is auditable working memory.
+This follows the practical division in Andrej Karpathy's Software 3.0 talk: the model behaves like
+the compute layer, while the context window behaves like memory. It is not evidence that Karpathy
+prescribed a knowledge graph. The implementation rule here is smaller and testable: retrieve at
+most three cited earlier exchanges, cap each response excerpt at 40 words, and preserve the raw
+source event behind every edge. See the [YC talk transcript](https://www.ycombinator.com/library/MW-andrej-karpathy-software-is-changing-again).
+
+The graph-conditioned training curriculum keeps every original example and interleaves at most
+4,000 extra entity-bearing examples. Each extra example reconstructs relationship memory at that
+historical date. Examples without earlier evidence are skipped. A single epoch is used because the
+earlier two-epoch experiment collapsed answer length.
 
 ## Leakage rules
 
