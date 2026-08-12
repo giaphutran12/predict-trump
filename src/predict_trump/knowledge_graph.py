@@ -16,9 +16,7 @@ from .temporal_retrieval import RetrievalDocument, TemporalBM25Index, _timestamp
 
 EXTRACTION_VERSION = "temporal-relationship-graph-v1"
 
-_WORD = re.compile(
-    r"(?:[^\W_]|[0-9])+(?:[.'’\-](?:[^\W_]|[0-9])+)*", re.UNICODE
-)
+_WORD = re.compile(r"(?:[^\W_]|[0-9])+(?:[.'’\-](?:[^\W_]|[0-9])+)*", re.UNICODE)
 _PROPER_PHRASE = re.compile(
     r"\b(?:[A-ZÀ-ÖØ-Þ]{2,}|[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.'’\-]+)"
     r"(?:\s+(?:[A-ZÀ-ÖØ-Þ]{2,}|[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ.'’\-]+)){0,5}\b"
@@ -278,13 +276,9 @@ class EntityRegistry:
                 if normalized:
                     alias_owners[normalized].add(node.node_id)
         self.aliases = {
-            alias: next(iter(owners))
-            for alias, owners in alias_owners.items()
-            if len(owners) == 1
+            alias: next(iter(owners)) for alias, owners in alias_owners.items() if len(owners) == 1
         }
-        self.alias_lengths = sorted(
-            {len(alias.split()) for alias in self.aliases}, reverse=True
-        )
+        self.alias_lengths = sorted({len(alias.split()) for alias in self.aliases}, reverse=True)
 
     @classmethod
     def build(
@@ -386,7 +380,9 @@ class EntityRegistry:
                     label=label,
                     aliases=tuple(sorted(aliases, key=lambda value: (_normalize(value), value))),
                     identity_source=(
-                        "govinfo_document_names" if normalized in known_people else "corpus_surface_form"
+                        "govinfo_document_names"
+                        if normalized in known_people
+                        else "corpus_surface_form"
                     ),
                 )
             )
@@ -437,9 +433,7 @@ class TemporalRelationshipGraph:
             raise ValueError("training records and manifest must have equal length")
         registry = EntityRegistry.build(train_records, transcripts)
         documents: list[RelationshipDocument] = []
-        for index, (record, manifest) in enumerate(
-            zip(train_records, train_manifest, strict=True)
-        ):
+        for index, (record, manifest) in enumerate(zip(train_records, train_manifest, strict=True)):
             messages = record.get("messages") or []
             published_at = str(manifest.get("date") or "")
             if len(messages) < 3 or not published_at:
@@ -544,13 +538,9 @@ class TemporalRelationshipGraph:
             for node_id in bridges - direct:
                 frequency = eligible_frequencies[node_id]
                 graph_score += (
-                    0.2
-                    * min(bridge_entities[node_id], 5)
-                    * math.log1p(eligible_count / frequency)
+                    0.2 * min(bridge_entities[node_id], 5) * math.log1p(eligible_count / frequency)
                 )
-            age_days = max(
-                0.0, (cutoff_timestamp - self.timestamps[document_id]) / 86400
-            )
+            age_days = max(0.0, (cutoff_timestamp - self.timestamps[document_id]) / 86400)
             recency = 1 / (1 + age_days / 3650)
             score = graph_score * recency + lexical_scores.get(document_id, 0.0)
             if score <= 0:
@@ -655,9 +645,7 @@ def graph_retrieval_ablation(
     hits: Counter[str] = Counter()
     targets: Counter[str] = Counter()
     examples: list[dict[str, Any]] = []
-    for index, (record, manifest) in enumerate(
-        zip(eval_records, eval_manifest, strict=True)
-    ):
+    for index, (record, manifest) in enumerate(zip(eval_records, eval_manifest, strict=True)):
         messages = record.get("messages") or []
         if len(messages) < 3 or not manifest.get("date"):
             continue
@@ -681,9 +669,7 @@ def graph_retrieval_ablation(
             lookback_days=lookback_days,
             lexical_results=lexical_candidates,
         )
-        graph_entities = {
-            node_id for row in graph_results for node_id in row.document.entity_ids
-        }
+        graph_entities = {node_id for row in graph_results for node_id in row.document.entity_ids}
         bm25_entities = {
             node_id
             for _, document in bm25_results
@@ -721,9 +707,7 @@ def graph_retrieval_ablation(
     graph_novel = metrics["graph_novel"]["macro_recall"]
     bm25_novel = metrics["bm25_novel"]["macro_recall"]
     novel_lift = (
-        graph_novel - bm25_novel
-        if graph_novel is not None and bm25_novel is not None
-        else None
+        graph_novel - bm25_novel if graph_novel is not None and bm25_novel is not None else None
     )
     eligible = metrics["graph_novel"]["eligible_examples"]
     return {
@@ -784,12 +768,8 @@ def augment_records_with_graph(
                     "event": document.event,
                     "source": document.source,
                     "source_url": document.source_url,
-                    "matched_entities": graph.registry.labels(
-                        set(result.direct_entity_ids)
-                    ),
-                    "one_hop_entities": graph.registry.labels(
-                        set(result.bridge_entity_ids)
-                    ),
+                    "matched_entities": graph.registry.labels(set(result.direct_entity_ids)),
+                    "one_hop_entities": graph.registry.labels(set(result.bridge_entity_ids)),
                     "reporter": document.reporter,
                     "trump_response": " ".join(
                         document.trump_response.split()[:max_response_words]
@@ -840,10 +820,7 @@ def _evenly_spaced(values: list[int], count: int) -> list[int]:
         return values
     if count == 1:
         return [values[len(values) // 2]]
-    return [
-        values[round(index * (len(values) - 1) / (count - 1))]
-        for index in range(count)
-    ]
+    return [values[round(index * (len(values) - 1) / (count - 1))] for index in range(count)]
 
 
 def build_graph_conditioned_training_set(
@@ -880,9 +857,7 @@ def build_graph_conditioned_training_set(
     novel_quota = min(len(novel_candidates), max_augmented_examples // 2)
     selected = _evenly_spaced(novel_candidates, novel_quota)
     selected_set = set(selected)
-    remaining_candidates = [
-        index for index in entity_candidates if index not in selected_set
-    ]
+    remaining_candidates = [index for index in entity_candidates if index not in selected_set]
     selected.extend(
         _evenly_spaced(
             remaining_candidates,
@@ -925,12 +900,8 @@ def build_graph_conditioned_training_set(
                     "event": document.event,
                     "source": document.source,
                     "source_url": document.source_url,
-                    "matched_entities": graph.registry.labels(
-                        set(result.direct_entity_ids)
-                    ),
-                    "one_hop_entities": graph.registry.labels(
-                        set(result.bridge_entity_ids)
-                    ),
+                    "matched_entities": graph.registry.labels(set(result.direct_entity_ids)),
+                    "one_hop_entities": graph.registry.labels(set(result.bridge_entity_ids)),
                     "reporter": document.reporter,
                     "trump_response": " ".join(
                         document.trump_response.split()[:max_response_words]
@@ -967,20 +938,24 @@ def build_graph_conditioned_training_set(
     records = [record for record, _ in combined_pairs]
     manifest = [row for _, row in combined_pairs]
     dates = [str(row.get("date")) for row in manifest if row.get("date")]
-    return records, manifest, {
-        "original_examples": len(train_records),
-        "entity_candidates": len(entity_candidates),
-        "novel_entity_candidates": len(novel_candidates),
-        "selected_candidates": len(selected),
-        "graph_conditioned_examples": len(augmented_pairs),
-        "skipped_without_prior_evidence": skipped_without_prior_evidence,
-        "output_examples": len(records),
-        "evidence_rows": evidence_rows,
-        "top_k": top_k,
-        "lookback_days": lookback_days,
-        "max_response_words": max_response_words,
-        "date_start": min(dates) if dates else None,
-        "date_end": max(dates) if dates else None,
-        "extraction_version": EXTRACTION_VERSION,
-        "mixing": "deterministic_hash_interleave_original_plus_graph_conditioned",
-    }
+    return (
+        records,
+        manifest,
+        {
+            "original_examples": len(train_records),
+            "entity_candidates": len(entity_candidates),
+            "novel_entity_candidates": len(novel_candidates),
+            "selected_candidates": len(selected),
+            "graph_conditioned_examples": len(augmented_pairs),
+            "skipped_without_prior_evidence": skipped_without_prior_evidence,
+            "output_examples": len(records),
+            "evidence_rows": evidence_rows,
+            "top_k": top_k,
+            "lookback_days": lookback_days,
+            "max_response_words": max_response_words,
+            "date_start": min(dates) if dates else None,
+            "date_end": max(dates) if dates else None,
+            "extraction_version": EXTRACTION_VERSION,
+            "mixing": "deterministic_hash_interleave_original_plus_graph_conditioned",
+        },
+    )

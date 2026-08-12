@@ -17,7 +17,9 @@ def phrase_occurrences(text: str, phrase: str) -> int:
     if not phrase_tokens or len(phrase_tokens) > len(tokens):
         return 0
     width = len(phrase_tokens)
-    return sum(tokens[index : index + width] == phrase_tokens for index in range(len(tokens) - width + 1))
+    return sum(
+        tokens[index : index + width] == phrase_tokens for index in range(len(tokens) - width + 1)
+    )
 
 
 def sample_resolves_yes(sample: str, market: dict[str, Any]) -> bool:
@@ -32,15 +34,15 @@ def _wilson_interval(successes: int, samples: int, z: float = 1.96) -> list[floa
     probability = successes / samples
     denominator = 1 + z**2 / samples
     center = (probability + z**2 / (2 * samples)) / denominator
-    margin = z / denominator * math.sqrt(
-        probability * (1 - probability) / samples + z**2 / (4 * samples**2)
+    margin = (
+        z
+        / denominator
+        * math.sqrt(probability * (1 - probability) / samples + z**2 / (4 * samples**2))
     )
     return [max(0.0, center - margin), min(1.0, center + margin)]
 
 
-def project_market_probability(
-    samples: list[str], market: dict[str, Any]
-) -> dict[str, Any]:
+def project_market_probability(samples: list[str], market: dict[str, Any]) -> dict[str, Any]:
     if not samples:
         raise ValueError("at least one generated sample is required")
     successes = sum(sample_resolves_yes(sample, market) for sample in samples)
@@ -61,9 +63,7 @@ def project_market_probability(
     }
 
 
-def project_next_utterance_mentions(
-    samples: list[str], market: dict[str, Any]
-) -> dict[str, Any]:
+def project_next_utterance_mentions(samples: list[str], market: dict[str, Any]) -> dict[str, Any]:
     if not samples:
         raise ValueError("at least one generated sample is required")
     successes = sum(sample_resolves_yes(sample, market) for sample in samples)

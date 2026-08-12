@@ -1,0 +1,400 @@
+version = "1"
+
+[defaults]
+canonical_domain = "example.invalid"
+adapter = "metadata_only"
+admission_state = "discovery_only"
+expected_range = "coverage measured at collection time"
+access_method = "public web or API"
+terms_url = "https://www.usa.gov/government-copyright"
+license_label = "terms review required"
+allowed_roles = ["discovery_metadata"]
+canonical_priority = 50
+required_timestamps = ["event_time", "first_seen_at", "retrieved_at"]
+correction_policy = "append immutable versions; never rewrite prior snapshots"
+rate_limit = "adapter-defined bounded rate"
+overlap_group = "unclassified"
+notes = "Discovery only until source-specific rights and timestamp review passes."
+
+[[sources]]
+source_id = "app_documents"
+display_name = "American Presidency Project Trump documents"
+canonical_domain = "presidency.ucsb.edu"
+terms_url = "https://www.presidency.ucsb.edu/about"
+expected_range = "2015-present"
+overlap_group = "presidential_documents"
+
+[[sources]]
+source_id = "app_pool_reports"
+display_name = "American Presidency Project pool reports"
+canonical_domain = "presidency.ucsb.edu"
+terms_url = "https://www.presidency.ucsb.edu/about"
+expected_range = "2017-present"
+overlap_group = "pool_reports"
+
+[[sources]]
+source_id = "govinfo_cpd"
+display_name = "GovInfo Compilation of Presidential Documents"
+canonical_domain = "govinfo.gov"
+adapter = "govinfo_cpd"
+admission_state = "admitted"
+expected_range = "1993-present"
+access_method = "GovInfo API and immutable package HTML"
+terms_url = "https://www.govinfo.gov/about/policies"
+license_label = "United States federal public record"
+allowed_roles = ["trainable_context", "action_evidence"]
+canonical_priority = 10
+required_timestamps = ["published_at", "public_available_at", "project_ingested_at"]
+overlap_group = "presidential_documents"
+notes = "Canonical CPD package. Historical eligibility requires immutable package evidence."
+
+[[sources]]
+source_id = "whitehouse_archive"
+display_name = "Trump first-term White House archive"
+canonical_domain = "trumpwhitehouse.archives.gov"
+admission_state = "context_only"
+expected_range = "2017-2021"
+terms_url = "https://trumpwhitehouse.archives.gov/copyright/"
+license_label = "United States government archive"
+allowed_roles = ["trainable_context"]
+canonical_priority = 20
+overlap_group = "presidential_documents"
+
+[[sources]]
+source_id = "whitehouse_remarks"
+display_name = "White House remarks"
+canonical_domain = "whitehouse.gov"
+admission_state = "context_only"
+expected_range = "2025-present"
+terms_url = "https://www.whitehouse.gov/copyright/"
+license_label = "United States government public record"
+allowed_roles = ["trainable_context"]
+canonical_priority = 20
+overlap_group = "presidential_documents"
+
+[[sources]]
+source_id = "whitehouse_presidential_actions"
+display_name = "White House presidential actions"
+canonical_domain = "whitehouse.gov"
+admission_state = "context_only"
+expected_range = "2025-present"
+terms_url = "https://www.whitehouse.gov/copyright/"
+license_label = "United States government public record"
+allowed_roles = ["trainable_context", "action_evidence"]
+canonical_priority = 20
+overlap_group = "presidential_actions"
+
+[[sources]]
+source_id = "federal_register_presidential_documents"
+display_name = "Federal Register presidential documents"
+canonical_domain = "federalregister.gov"
+adapter = "federal_register"
+admission_state = "admitted"
+expected_range = "2017-2021 and 2025-present"
+access_method = "Federal Register API JSON"
+terms_url = "https://www.federalregister.gov/policy/legal-status"
+license_label = "United States federal public record"
+allowed_roles = ["trainable_context", "action_evidence", "outcome"]
+canonical_priority = 5
+required_timestamps = ["signed_at", "published_at", "public_available_at", "project_ingested_at"]
+overlap_group = "presidential_actions"
+notes = "Canonical legal publication for orders, memoranda, and proclamations."
+
+[[sources]]
+source_id = "govinfo_acts_approved"
+display_name = "GovInfo acts approved and digest"
+canonical_domain = "govinfo.gov"
+expected_range = "2017-2021 and 2025-present"
+terms_url = "https://www.govinfo.gov/about/policies"
+overlap_group = "presidential_actions"
+
+[[sources]]
+source_id = "trump_twitter_archive"
+display_name = "Complete Trump Twitter Archive"
+canonical_domain = "github.com"
+expected_range = "2009-2021"
+terms_url = "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service"
+overlap_group = "social_posts"
+
+[[sources]]
+source_id = "cnn_truth_social_archive"
+display_name = "CNN Stiles Truth Social archive"
+canonical_domain = "github.com"
+expected_range = "2022-present"
+terms_url = "https://github.com/stiles/trump-truth-social-archive"
+overlap_group = "social_posts"
+
+[[sources]]
+source_id = "trumps_truth_archive"
+display_name = "Trump's Truth archive"
+canonical_domain = "trumpstruth.org"
+expected_range = "2022-present"
+terms_url = "https://trumpstruth.org/"
+overlap_group = "social_posts"
+
+[[sources]]
+source_id = "truth_social_direct"
+display_name = "Direct Truth Social public posts"
+canonical_domain = "truthsocial.com"
+expected_range = "2022-present"
+terms_url = "https://help.truthsocial.com/legal/terms-of-service/"
+overlap_group = "social_posts"
+
+[[sources]]
+source_id = "whitehouse_youtube"
+display_name = "Official White House YouTube"
+canonical_domain = "youtube.com"
+expected_range = "2017-2021 and 2025-present"
+terms_url = "https://www.youtube.com/static?template=terms"
+overlap_group = "official_video"
+
+[[sources]]
+source_id = "cspan_trump_video"
+display_name = "C-SPAN Trump video library"
+canonical_domain = "c-span.org"
+expected_range = "2015-present"
+terms_url = "https://www.c-span.org/about/copyrightsAndLicensing/"
+overlap_group = "official_video"
+
+[[sources]]
+source_id = "internet_archive_trump"
+display_name = "Internet Archive Trump archive"
+canonical_domain = "archive.org"
+expected_range = "2015-present"
+terms_url = "https://archive.org/about/terms.php"
+overlap_group = "official_video"
+
+[[sources]]
+source_id = "app_2016_primary_debates"
+display_name = "2015-2016 Republican debates at APP"
+canonical_domain = "presidency.ucsb.edu"
+expected_range = "2015-2016"
+terms_url = "https://www.presidency.ucsb.edu/about"
+overlap_group = "debates"
+
+[[sources]]
+source_id = "cpd_2016_debates"
+display_name = "2016 general-election debates"
+canonical_domain = "debates.org"
+expected_range = "2016"
+terms_url = "https://www.debates.org/about-cpd/overview/"
+overlap_group = "debates"
+
+[[sources]]
+source_id = "cpd_2020_debates"
+display_name = "2020 debates and town halls"
+canonical_domain = "debates.org"
+expected_range = "2020"
+terms_url = "https://www.debates.org/about-cpd/overview/"
+overlap_group = "debates"
+
+[[sources]]
+source_id = "network_2024_debates"
+display_name = "2024 campaign debates"
+canonical_domain = "example.invalid"
+admission_state = "blocked"
+expected_range = "2024"
+terms_url = "https://www.copyright.gov/what-is-copyright/"
+license_label = "copyrighted; license required"
+overlap_group = "debates"
+
+[[sources]]
+source_id = "campaign_rally_videos"
+display_name = "Trump campaign rally videos"
+canonical_domain = "example.invalid"
+expected_range = "2015-2016, 2019-2020, 2022-2024"
+terms_url = "https://www.copyright.gov/what-is-copyright/"
+overlap_group = "campaign_events"
+
+[[sources]]
+source_id = "campaign_press_releases"
+display_name = "Archived campaign press releases"
+canonical_domain = "web.archive.org"
+expected_range = "2015-2016, 2019-2020, 2022-2024"
+terms_url = "https://web.archive.org/terms/"
+overlap_group = "campaign_documents"
+
+[[sources]]
+source_id = "trump_transition_archives"
+display_name = "Trump transition archives"
+canonical_domain = "web.archive.org"
+expected_range = "2016-2017 and 2024-2025"
+terms_url = "https://web.archive.org/terms/"
+overlap_group = "transition_documents"
+
+[[sources]]
+source_id = "whitehouse_briefings"
+display_name = "White House briefing statements"
+canonical_domain = "whitehouse.gov"
+expected_range = "2017-2021 and 2025-present"
+terms_url = "https://www.whitehouse.gov/copyright/"
+overlap_group = "presidential_documents"
+
+[[sources]]
+source_id = "whitehouse_fact_sheets"
+display_name = "White House fact sheets"
+canonical_domain = "whitehouse.gov"
+expected_range = "2017-2021 and 2025-present"
+terms_url = "https://www.whitehouse.gov/copyright/"
+overlap_group = "presidential_documents"
+
+[[sources]]
+source_id = "whitehouse_proclamations"
+display_name = "White House proclamations"
+canonical_domain = "whitehouse.gov"
+expected_range = "2017-2021 and 2025-present"
+terms_url = "https://www.whitehouse.gov/copyright/"
+overlap_group = "presidential_actions"
+
+[[sources]]
+source_id = "whitehouse_nominations"
+display_name = "White House nominations and appointments"
+canonical_domain = "whitehouse.gov"
+expected_range = "2017-present"
+terms_url = "https://www.whitehouse.gov/copyright/"
+overlap_group = "presidential_actions"
+
+[[sources]]
+source_id = "congress_nominations_legislation"
+display_name = "Congress.gov nominations and legislation"
+canonical_domain = "congress.gov"
+expected_range = "2017-present"
+terms_url = "https://www.congress.gov/help/using-data-offsite"
+overlap_group = "presidential_actions"
+
+[[sources]]
+source_id = "state_department_releases"
+display_name = "State Department releases and travel"
+canonical_domain = "state.gov"
+expected_range = "2017-present"
+terms_url = "https://www.state.gov/privacy-policy/"
+overlap_group = "agency_actions"
+
+[[sources]]
+source_id = "defense_department_releases"
+display_name = "Department of Defense releases"
+canonical_domain = "defense.gov"
+expected_range = "2017-present"
+terms_url = "https://www.defense.gov/Privacy-and-Security/"
+overlap_group = "agency_actions"
+
+[[sources]]
+source_id = "treasury_ofac_actions"
+display_name = "Treasury OFAC sanctions actions"
+canonical_domain = "ofac.treasury.gov"
+expected_range = "2017-present"
+terms_url = "https://home.treasury.gov/policies-and-guidance"
+overlap_group = "agency_actions"
+
+[[sources]]
+source_id = "justice_department_releases"
+display_name = "Department of Justice releases"
+canonical_domain = "justice.gov"
+expected_range = "2017-present"
+terms_url = "https://www.justice.gov/legalpolicies"
+overlap_group = "agency_actions"
+
+[[sources]]
+source_id = "dhs_releases"
+display_name = "DHS releases and immigration actions"
+canonical_domain = "dhs.gov"
+expected_range = "2017-present"
+terms_url = "https://www.dhs.gov/website-policies"
+overlap_group = "agency_actions"
+
+[[sources]]
+source_id = "ustr_releases"
+display_name = "USTR releases and tariff actions"
+canonical_domain = "ustr.gov"
+expected_range = "2017-present"
+terms_url = "https://ustr.gov/about-us/policy-offices/press-office/website-policies"
+overlap_group = "agency_actions"
+
+[[sources]]
+source_id = "fec_filings"
+display_name = "FEC campaign filings"
+canonical_domain = "fec.gov"
+expected_range = "2015-present"
+terms_url = "https://www.fec.gov/about/open-government/"
+overlap_group = "campaign_state"
+
+[[sources]]
+source_id = "gdelt_events"
+display_name = "GDELT 2.1 events and news"
+canonical_domain = "gdeltproject.org"
+expected_range = "2015-present"
+terms_url = "https://www.gdeltproject.org/about.html"
+overlap_group = "external_events"
+
+[[sources]]
+source_id = "media_cloud"
+display_name = "Media Cloud collections"
+canonical_domain = "mediacloud.org"
+expected_range = "coverage-dependent"
+terms_url = "https://www.mediacloud.org/terms-of-use"
+overlap_group = "external_events"
+
+[[sources]]
+source_id = "wikidata_revisions"
+display_name = "Wikidata revision history"
+canonical_domain = "wikidata.org"
+expected_range = "2009-present"
+terms_url = "https://www.wikidata.org/wiki/Wikidata:Copyright"
+license_label = "CC0"
+overlap_group = "identity"
+
+[[sources]]
+source_id = "factbase"
+display_name = "Factba.se and Roll Call"
+canonical_domain = "factba.se"
+admission_state = "blocked"
+expected_range = "2009-present"
+terms_url = "https://www.copyright.gov/what-is-copyright/"
+license_label = "bulk-use terms unresolved"
+overlap_group = "transcript_mirrors"
+
+[[sources]]
+source_id = "rev_transcripts"
+display_name = "Rev transcript library"
+canonical_domain = "rev.com"
+admission_state = "blocked"
+expected_range = "2015-present"
+terms_url = "https://www.rev.com/about/terms"
+license_label = "copyrighted transcript terms unresolved"
+overlap_group = "transcript_mirrors"
+
+[[sources]]
+source_id = "network_transcript_archives"
+display_name = "Network TV transcript archives"
+canonical_domain = "example.invalid"
+admission_state = "blocked"
+expected_range = "2009-present"
+terms_url = "https://www.copyright.gov/what-is-copyright/"
+license_label = "licensed or copyrighted"
+overlap_group = "transcript_mirrors"
+
+[[sources]]
+source_id = "third_party_trump_corpora"
+display_name = "Hugging Face and Kaggle Trump corpora"
+canonical_domain = "huggingface.co"
+admission_state = "blocked"
+expected_range = "varies"
+terms_url = "https://huggingface.co/terms-of-service"
+license_label = "dataset-specific terms required"
+overlap_group = "third_party_corpora"
+
+[[sources]]
+source_id = "polymarket"
+display_name = "Polymarket events, markets, rules, and trades"
+canonical_domain = "polymarket.com"
+adapter = "polymarket_active"
+admission_state = "context_only"
+expected_range = "available history"
+access_method = "exhaustive Gamma active-market API and public trade API"
+terms_url = "https://polymarket.com/tos"
+license_label = "public API terms"
+allowed_roles = ["target", "outcome"]
+canonical_priority = 10
+required_timestamps = ["observed_at", "finalized_at", "project_ingested_at"]
+overlap_group = "forecast_targets"
+notes = "Target discovery must use deterministic exhaustive pagination, never ranked search."

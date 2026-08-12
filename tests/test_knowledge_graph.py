@@ -83,9 +83,7 @@ def test_graph_context_is_cited_and_preserves_the_reference() -> None:
 
 def test_ablation_reports_novel_entity_lift_gate_without_forcing_a_pass() -> None:
     graph, lexical = _graph()
-    evaluation = [
-        _record({"reporter": "What about tariffs?"}, "President Xi understands.")
-    ]
+    evaluation = [_record({"reporter": "What about tariffs?"}, "President Xi understands.")]
 
     report = graph_retrieval_ablation(
         evaluation,

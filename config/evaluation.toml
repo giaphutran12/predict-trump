@@ -1,0 +1,24 @@
+version = "trump-longitudinal-evaluation-v1"
+claim = "Cutoff-safe public evidence can improve market-listed Trump-controlled major-action probability estimates during the second term."
+cohort_mode = "shadow_only"
+poll_cadence_utc = "00:00"
+max_observation_delay_seconds = 900
+max_snapshot_to_issue_seconds = 60
+cohort_duration_days = 90
+score_delay_days = 45
+maximum_target_deadline_days = 30
+minimum_resolved_contracts = 50
+minimum_evaluation_clusters = 20
+primary_metric = "event_equal_weighted_brier"
+research_brier_improvement = 0.005
+product_brier_improvement = 0.005
+product_price_coverage = 0.80
+bootstrap_samples = 10000
+bootstrap_seed = 614
+target_endpoint = "https://gamma-api.polymarket.com/markets?active=true&closed=false"
+target_discovery = "deterministic exhaustive pagination"
+label_available_at = "authoritative finalized_at"
+market_comparator = "latest valid probability observed at or before forecast cutoff"
+scored_cohort_open = false
+paid_inference = false
+automated_trading = false

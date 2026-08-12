@@ -199,9 +199,7 @@ class FireworksTrainingClient:
 
     def get_sft_job(self, job_id: str) -> dict[str, Any]:
         account_id = self.account_id()
-        response = self.client.get(
-            f"/accounts/{account_id}/supervisedFineTuningJobs/{job_id}"
-        )
+        response = self.client.get(f"/accounts/{account_id}/supervisedFineTuningJobs/{job_id}")
         response.raise_for_status()
         return response.json()
 

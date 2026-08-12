@@ -35,9 +35,7 @@ def test_event_balanced_sample_spans_chronology_and_limits_event_dominance() -> 
         for _ in range(count)
     ]
 
-    sampled, sampled_manifest, receipt = event_balanced_sample(
-        records, manifest, limit=6
-    )
+    sampled, sampled_manifest, receipt = event_balanced_sample(records, manifest, limit=6)
 
     assert len(sampled) == 6
     assert len(sampled_manifest) == 6
@@ -53,8 +51,7 @@ def test_paired_comparison_can_cluster_bootstrap_by_event() -> None:
         for index in range(4)
     ]
     baseline = [
-        {"eval_index": index, "reference": "good answer", "prediction": "bad"}
-        for index in range(4)
+        {"eval_index": index, "reference": "good answer", "prediction": "bad"} for index in range(4)
     ]
 
     report = paired_generation_comparison(
@@ -111,9 +108,7 @@ def test_paired_comparison_reports_positive_exact_match_delta() -> None:
         {"eval_index": 1, "reference": "Border is secure", "prediction": "Different"},
     ]
 
-    report = paired_generation_comparison(
-        candidate, baseline, bootstrap_samples=100, seed=1
-    )
+    report = paired_generation_comparison(candidate, baseline, bootstrap_samples=100, seed=1)
 
     assert report["shared_examples"] == 2
     assert report["metrics"]["unigram_f1"]["mean_delta"] > 0

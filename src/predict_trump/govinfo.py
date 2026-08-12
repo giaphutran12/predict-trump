@@ -145,11 +145,15 @@ def parse_govinfo_dialogue(
         if _TRUMP_ADMINISTRATION.search(text) or _DOCUMENT_DATE.match(text):
             continue
         if text.startswith("Names:"):
-            names = [value.strip() for value in text.removeprefix("Names:").split(";") if value.strip()]
+            names = [
+                value.strip() for value in text.removeprefix("Names:").split(";") if value.strip()
+            ]
             continue
         if text.startswith("Subjects:"):
             subjects = [
-                value.strip() for value in text.removeprefix("Subjects:").split(";") if value.strip()
+                value.strip()
+                for value in text.removeprefix("Subjects:").split(";")
+                if value.strip()
             ]
             continue
         if text.startswith("Categories:"):
@@ -235,9 +239,7 @@ def collect_govinfo_dialogue(
             for turn in transcript["turns"]
         ),
         "trump_turns": sum(
-            turn["speaker"] == "trump"
-            for transcript in transcripts
-            for turn in transcript["turns"]
+            turn["speaker"] == "trump" for transcript in transcripts for turn in transcript["turns"]
         ),
         "failures": failures,
         "output": str(output_path),

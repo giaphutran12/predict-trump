@@ -1,5 +1,27 @@
 # Adaptive-horizon next-action forecaster
 
+## Longitudinal evidence v1, Releases 1 and 2
+
+The current implementation proves the official-source path before adding broader sources or model
+complexity:
+
+1. The frozen evaluation constitution discovers every active market through deterministic
+   pagination, classifies it once at first observation, and binds condition, logical proposition,
+   and target-version identities. Ranked Polymarket search is not a sampling frame.
+2. Target definitions, market snapshots, and authoritative outcomes are isolated artifacts. A
+   label becomes trainable only at the resolution source's `finalized_at`, never merely at a market
+   close timestamp.
+3. GovInfo CPD and Federal Register presidential documents normalize into Evidence v2 with valid
+   time, system time, immutable content hashes, and conservative forward-only fallback when exact
+   historical availability cannot be proved.
+4. Sorted JSONL and immutable manifests are authoritative. SQLite is rebuilt from the pinned
+   manifest and must reproduce the same bitemporal query hashes.
+5. BM25 document frequency and average length are computed from the exact cutoff-eligible manifest.
+   Target-aware filters remove resolution evidence and post-decision summaries before ranking.
+6. The frozen sparse ablation uses the same targets, training rows, finalized labels, vocabulary
+   contract, and hyperparameters in both arms. Retrieval is the sole difference. Shadow collection
+   is non-scored; paid inference, scored enrollment, episodes, profiles, and trading remain closed.
+
 ## Objective
 
 Given only information available at a cutoff time, predict Donald Trump's next meaningful action
@@ -78,12 +100,12 @@ relationship history are supporting signals.
 
 The system must pass each rung before a paid expansion:
 
-1. Major-action-family Brier score against cutoff-safe climatology on later whole events. For each
-   target contract, a historical label is eligible only after its actual `market_closed_at` and
-   only when that timestamp is no later than the target's `market_opened_at`. The default benchmark
-   uses the latest 100 resolved events from the outer training period only. The report is versioned
-   as `trump-action-baseline-v2`; older or incomplete receipts cannot unlock paid inference. Speech
-   and post markets may be analyzed separately but cannot promote the major-action system.
+1. Major-action-family Brier score against cutoff-safe climatology on later whole events. The old
+   `trump-action-baseline-v2` regression used `market_closed_at`; it remains audit-only and cannot
+   promote the longitudinal system. New evidence-v1 forecasts admit a historical label only after
+   the authoritative resolution artifact's `finalized_at`, with the same target cutoff applied to
+   both ablation arms. Speech and post markets may be analyzed separately but cannot promote the
+   major-action system.
 2. Any proposed horizon probability feature against both cutoff-safe action family and
    cutoff-safe climatology on the identical contracts and history window.
 3. Complete independent candidate forecasts with valid evidence citations.

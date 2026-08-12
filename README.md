@@ -3,6 +3,26 @@
 Research prototype for forecasting Donald Trump's next meaningful, market-compatible action
 without future-data leakage. The operating mode is paper trading only.
 
+## Two-minute offline verification
+
+Install dependencies first with `uv sync`. After dependencies are installed, no API key or network
+connection is required for the commands below. They verify the source policy, fixture collectors,
+bitemporal evidence lookup, rebuildable index, and frozen sparse ablation.
+
+```bash
+DEMO_DIR="$(mktemp -d)"
+uv run predict-trump doctor --workspace "$DEMO_DIR" --json
+uv run predict-trump sources list --workspace "$DEMO_DIR" --json
+uv run predict-trump corpus demo --workspace "$DEMO_DIR" --json
+uv run predict-trump cohort status --fixture tests/fixtures/cohort-smoke --json
+uv run predict-trump artifacts inspect "$DEMO_DIR/artifacts/demo/receipt.json" --json
+uv run predict-trump --version
+```
+
+See [the guided quickstart](docs/quickstart.md), [CLI reference](docs/cli.md), and
+[artifact map](docs/artifacts.md). Credentials are optional and belong only to explicitly invoked
+provider or live-source commands.
+
 The primary objective is an [adaptive-horizon action forecaster](docs/architecture.md). The
 next-utterance model and temporal relationship graph are evidence components, not the final
 product. The ranked source and temporal retrieval policy is in
@@ -76,8 +96,8 @@ Paid actions must append a receipt before another paid action is considered.
 uv sync
 ```
 
-Create `.env.local` from `.env.example` and provide `FIREWORKS_API_KEY` and
-`ELEVENLABS_API_KEY`. Do not commit it.
+Optional paid-provider commands may load `FIREWORKS_API_KEY` or `ELEVENLABS_API_KEY` from a local
+ignored environment file. The offline longitudinal-evidence path does not need either credential.
 
 ## Offline pipeline
 

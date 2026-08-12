@@ -86,9 +86,7 @@ def score_generation(reference: str, prediction: str) -> dict[str, float | None]
 
 
 def evaluate_generations(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    scored = [
-        score_generation(str(row["reference"]), str(row["prediction"])) for row in rows
-    ]
+    scored = [score_generation(str(row["reference"]), str(row["prediction"])) for row in rows]
     if not scored:
         raise ValueError("at least one generation is required")
     metrics: dict[str, float] = {}
@@ -126,10 +124,7 @@ def event_balanced_sample(
 
     grouped: dict[str, list[int]] = {}
     for index, row in enumerate(manifest):
-        group = str(
-            row.get("source_url")
-            or f"{row.get('date', '')}|{row.get('event', '')}"
-        )
+        group = str(row.get("source_url") or f"{row.get('date', '')}|{row.get('event', '')}")
         grouped.setdefault(group, []).append(index)
     ordered_groups = sorted(
         grouped,
@@ -199,10 +194,14 @@ def combine_evaluation_sets(
                 "records": len(records),
             }
         )
-    return combined_records, combined_manifest, {
-        "records": len(combined_records),
-        "segments": segments,
-    }
+    return (
+        combined_records,
+        combined_manifest,
+        {
+            "records": len(combined_records),
+            "segments": segments,
+        },
+    )
 
 
 def paired_generation_comparison(
@@ -285,10 +284,9 @@ def paired_generation_comparison(
                 len(unique_labels),
                 size=(bootstrap_samples, len(unique_labels)),
             )
-            bootstrap_deltas = (
-                group_sums[group_indices].sum(axis=1)
-                / group_sizes[group_indices].sum(axis=1)
-            )
+            bootstrap_deltas = group_sums[group_indices].sum(axis=1) / group_sizes[
+                group_indices
+            ].sum(axis=1)
             bootstrap_unit = "source_event"
             group_count = len(unique_labels)
         metrics[key] = {
@@ -302,9 +300,7 @@ def paired_generation_comparison(
                 float(np.quantile(bootstrap_deltas, 0.025)),
                 float(np.quantile(bootstrap_deltas, 0.975)),
             ],
-            "bootstrap_probability_candidate_better": float(
-                np.mean(bootstrap_deltas > 0)
-            ),
+            "bootstrap_probability_candidate_better": float(np.mean(bootstrap_deltas > 0)),
             "wins": int(np.sum(differences > 0)),
             "ties": int(np.sum(differences == 0)),
             "losses": int(np.sum(differences < 0)),

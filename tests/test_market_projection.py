@@ -28,9 +28,7 @@ def test_projects_probability_and_market_edge() -> None:
         "market_yes_probability": 0.4,
     }
 
-    projection = project_market_probability(
-        ["Justice matters.", "No matching word."], market
-    )
+    projection = project_market_probability(["Justice matters.", "No matching word."], market)
 
     assert projection["model_yes_probability"] == 0.5
     assert projection["edge_vs_market"] == pytest.approx(0.1)
@@ -46,9 +44,7 @@ def test_next_utterance_projection_does_not_claim_market_edge() -> None:
         "market_yes_probability": 0.8,
     }
 
-    projection = project_next_utterance_mentions(
-        ["Justice matters.", "No matching word."], market
-    )
+    projection = project_next_utterance_mentions(["Justice matters.", "No matching word."], market)
 
     assert projection["next_utterance_mention_rate"] == 0.5
     assert projection["market_horizon_not_comparable"] is True

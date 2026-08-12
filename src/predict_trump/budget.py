@@ -123,8 +123,7 @@ def _authorize_spend_unlocked(
         raise ValueError("estimated spend cannot be negative")
     if estimated_usd > operation_cap_usd:
         raise RuntimeError(
-            f"estimated spend ${estimated_usd:.4f} exceeds operation cap "
-            f"${operation_cap_usd:.2f}"
+            f"estimated spend ${estimated_usd:.4f} exceeds operation cap ${operation_cap_usd:.2f}"
         )
     committed = ledger_committed_usd(ledger_path)
     if committed + estimated_usd > policy.hard_cap_usd:

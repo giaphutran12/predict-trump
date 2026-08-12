@@ -100,13 +100,16 @@ def test_finds_only_still_open_matching_reservation(tmp_path: Path) -> None:
         ledger_path=ledger,
     )
 
-    assert open_reservation(
-        provider="fireworks",
-        operation="supervised_fine_tuning",
-        metadata_key="job_id",
-        metadata_value="job-1",
-        ledger_path=ledger,
-    ) == reservation
+    assert (
+        open_reservation(
+            provider="fireworks",
+            operation="supervised_fine_tuning",
+            metadata_key="job_id",
+            metadata_value="job-1",
+            ledger_path=ledger,
+        )
+        == reservation
+    )
     finalize_spend(reservation, actual_usd=0.5, units={}, ledger_path=ledger)
     assert (
         open_reservation(

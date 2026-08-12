@@ -176,14 +176,14 @@ def export_dialogue_sft(
     max_answer_words: int = 160,
 ) -> dict[str, Any]:
     transcripts = [
-        transcript
-        for transcript in corpus
-        if transcript.get("date") and transcript.get("turns")
+        transcript for transcript in corpus if transcript.get("date") and transcript.get("turns")
     ]
     transcripts.sort(key=lambda row: (str(row["date"]), str(row.get("source_url") or "")))
     if len(transcripts) < 2:
         raise ValueError("at least two dated dialogue transcripts are required")
-    buckets = sorted({str(row.get("chronology_bucket") or str(row["date"])[:7]) for row in transcripts})
+    buckets = sorted(
+        {str(row.get("chronology_bucket") or str(row["date"])[:7]) for row in transcripts}
+    )
     if len(buckets) < 2:
         raise ValueError("at least two chronology buckets are required")
     bucket_split = max(1, min(len(buckets) - 1, int(len(buckets) * train_fraction)))
@@ -261,9 +261,7 @@ def export_current_holdout_sft(
         raise ValueError("archive corpus must end before the current-era evaluation cutoff")
 
     additional = [
-        row
-        for row in (additional_train_corpus or [])
-        if row.get("date") and row.get("turns")
+        row for row in (additional_train_corpus or []) if row.get("date") and row.get("turns")
     ]
     additional.sort(key=lambda row: (str(row["date"]), str(row.get("source_url") or "")))
     additional_train = [row for row in additional if str(row["date"]) < cutoff_date]
@@ -279,9 +277,7 @@ def export_current_holdout_sft(
         for transcript in current_eval
         for example in dialogue_examples(transcript, max_answer_words=max_answer_words)
     ]
-    train_examples, train_duplicates, train_fingerprints = _deduplicate_examples(
-        train_examples_raw
-    )
+    train_examples, train_duplicates, train_fingerprints = _deduplicate_examples(train_examples_raw)
     eval_examples, eval_duplicates, eval_fingerprints = _deduplicate_examples(
         eval_examples_raw, excluded_fingerprints=train_fingerprints
     )

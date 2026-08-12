@@ -11,8 +11,7 @@ def context_sensitivity_report(
     if not 0 <= max_stable_range <= 1:
         raise ValueError("max_stable_range must be between 0 and 1")
     by_variant = {
-        name: {str(row["market_id"]): row for row in rows}
-        for name, rows in variants.items()
+        name: {str(row["market_id"]): row for row in rows} for name, rows in variants.items()
     }
     shared_ids = set.intersection(*(set(rows) for rows in by_variant.values()))
     markets: list[dict[str, Any]] = []
@@ -40,9 +39,7 @@ def context_sensitivity_report(
         "context_variants": sorted(variants),
         "shared_markets": len(markets),
         "max_stable_range": max_stable_range,
-        "unstable_markets": sum(
-            not row["stable_under_context_ablation"] for row in markets
-        ),
+        "unstable_markets": sum(not row["stable_under_context_ablation"] for row in markets),
         "actionable": False,
         "markets": markets,
     }

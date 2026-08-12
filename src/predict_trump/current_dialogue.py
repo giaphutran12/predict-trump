@@ -39,9 +39,7 @@ def date_from_title(title: str) -> str | None:
     if not match:
         return None
     month = _MONTHS[match.group(1)[:3].lower()]
-    return datetime(
-        int(match.group(3)), month, int(match.group(2)), tzinfo=UTC
-    ).date().isoformat()
+    return datetime(int(match.group(3)), month, int(match.group(2)), tzinfo=UTC).date().isoformat()
 
 
 def select_gaggle_videos(videos: list[dict[str, Any]]) -> list[dict[str, Any]]:
