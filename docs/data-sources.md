@@ -18,7 +18,9 @@ cannot be reconstructed.
   are authoritative. A dated deadline in the rule overrides the child market API field, which in
   turn overrides the parent event's broad end date.
 - **Cutoff rule:** `observed_at` for the market snapshot must be no later than the forecast context
-  cutoff. Prices or volumes captured later are future information and the slate is rejected.
+  cutoff. Prices or volumes captured later are future information and the slate is rejected. In
+  historical evaluation, a resolved label becomes eligible only at `market_closed_at`; the market
+  deadline alone does not prove that its outcome was already public.
 - **Limits:** the API corpus reflects what traders chose to list. It is a market-compatible action
   ontology, not a complete theory of presidential behavior.
 

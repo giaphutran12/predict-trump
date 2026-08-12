@@ -16,6 +16,9 @@ from .evaluation import score_probabilities, split_by_event_time
 logger = logging.getLogger(__name__)
 
 ACTION_ONTOLOGY_VERSION = "trump-action-ontology-v1"
+ACTION_BASELINE_VERSION = "trump-action-baseline-v2"
+ACTION_BASELINE_HISTORY_WINDOW_EVENTS = 100
+ACTION_ONTOLOGY_GATE_REQUIREMENT = "cutoff_safe_action_family_prior beats cutoff_safe_climatology"
 ACTION_SLATE_VERSION = "trump-next-major-action-v1"
 ACTION_EXPERT_PROMPT_VERSIONS = {"v1", "v2", "v3"}
 MAJOR_ACTION_FAMILIES = {
@@ -533,13 +536,179 @@ def build_action_ontology(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return report
 
 
+def _cutoff_safe_history_rows(
+    resolved: list[dict[str, Any]],
+    evaluation: list[dict[str, Any]],
+    *,
+    history_window_events: int,
+) -> tuple[list[list[dict[str, Any]]], dict[str, Any]]:
+    """Build each market's history from outcomes known when that market opened."""
+    if history_window_events <= 0:
+        raise ValueError("history_window_events must be positive")
+
+    history: list[tuple[datetime, str, str, dict[str, Any]]] = []
+    for row in resolved:
+        resolved_at = _instant(row.get("market_closed_at"))
+        if resolved_at is None:
+            raise ValueError(
+                "cutoff-safe action baseline requires market_closed_at on every resolved row"
+            )
+        history.append(
+            (
+                resolved_at,
+                str(row.get("event_id") or ""),
+                str(row.get("market_id") or ""),
+                row,
+            )
+        )
+    history.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+
+    histories: list[list[dict[str, Any]]] = []
+    history_row_counts: list[int] = []
+    history_event_counts: list[int] = []
+    cold_start_rows = 0
+    for target in evaluation:
+        forecast_cutoff = _instant(target.get("market_opened_at"))
+        if forecast_cutoff is None:
+            raise ValueError(
+                "cutoff-safe action baseline requires market_opened_at on every evaluation row"
+            )
+
+        target_market_id = str(target.get("market_id") or "")
+        eligible = [
+            item for item in history if item[0] <= forecast_cutoff and item[2] != target_market_id
+        ]
+        selected_event_ids: set[str] = set()
+        for _, event_id, _, _ in eligible:
+            selected_event_ids.add(event_id)
+            if len(selected_event_ids) >= history_window_events:
+                break
+        eligible_rows = [item[3] for item in eligible if item[1] in selected_event_ids]
+        histories.append(eligible_rows)
+        history_row_counts.append(len(eligible_rows))
+        history_event_counts.append(len(selected_event_ids))
+        cold_start_rows += not eligible_rows
+
+    receipt = {
+        "forecast_time_field": "market_opened_at",
+        "label_available_at_field": "market_closed_at",
+        "eligibility_rule": "market_closed_at <= market_opened_at",
+        "history_window_events": history_window_events,
+        "forecast_rows": len(evaluation),
+        "cold_start_rows": cold_start_rows,
+        "minimum_history_rows": min(history_row_counts),
+        "median_history_rows": round(median(history_row_counts), 3),
+        "maximum_history_rows": max(history_row_counts),
+        "minimum_history_events": min(history_event_counts),
+        "maximum_history_events": max(history_event_counts),
+        "all_forecasts_cutoff_safe": True,
+    }
+    return histories, receipt
+
+
+def _prior_predictions_from_histories(
+    histories: list[list[dict[str, Any]]],
+    evaluation: list[dict[str, Any]],
+    *,
+    keys: tuple[str, ...],
+    prior_strength: float,
+) -> list[float]:
+    predictions: list[float] = []
+    for eligible_rows, target in zip(histories, evaluation, strict=True):
+        if not eligible_rows:
+            predictions.append(0.5)
+            continue
+        base_rate = sum(int(row["resolved_yes"]) for row in eligible_rows) / len(eligible_rows)
+        target_key = tuple(str(target.get(field) or "") for field in keys)
+        matching = [
+            row
+            for row in eligible_rows
+            if tuple(str(row.get(field) or "") for field in keys) == target_key
+        ]
+        predictions.append(
+            (sum(int(row["resolved_yes"]) for row in matching) + prior_strength * base_rate)
+            / (len(matching) + prior_strength)
+        )
+    return predictions
+
+
+def _cutoff_safe_prior_predictions(
+    resolved: list[dict[str, Any]],
+    evaluation: list[dict[str, Any]],
+    *,
+    keys: tuple[str, ...],
+    prior_strength: float,
+    history_window_events: int,
+) -> tuple[list[float], dict[str, Any]]:
+    """Forecast each market using only outcomes known when that market opened."""
+    histories, receipt = _cutoff_safe_history_rows(
+        resolved,
+        evaluation,
+        history_window_events=history_window_events,
+    )
+    return (
+        _prior_predictions_from_histories(
+            histories,
+            evaluation,
+            keys=keys,
+            prior_strength=prior_strength,
+        ),
+        receipt,
+    )
+
+
+def _cutoff_safe_metrics(
+    resolved: list[dict[str, Any]],
+    evaluation: list[dict[str, Any]],
+    *,
+    prior_strength: float,
+    history_window_events: int,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    labels = [int(row["resolved_yes"]) for row in evaluation]
+    histories, receipt = _cutoff_safe_history_rows(
+        resolved,
+        evaluation,
+        history_window_events=history_window_events,
+    )
+    climatology = _prior_predictions_from_histories(
+        histories,
+        evaluation,
+        keys=(),
+        prior_strength=prior_strength,
+    )
+    action_family = _prior_predictions_from_histories(
+        histories,
+        evaluation,
+        keys=("action_family",),
+        prior_strength=prior_strength,
+    )
+    family_horizon = _prior_predictions_from_histories(
+        histories,
+        evaluation,
+        keys=("action_family", "horizon_bucket"),
+        prior_strength=prior_strength,
+    )
+    return (
+        {
+            "coin_flip": score_probabilities(labels, [0.5] * len(evaluation)),
+            "cutoff_safe_climatology": score_probabilities(labels, climatology),
+            "cutoff_safe_action_family_prior": score_probabilities(labels, action_family),
+            "cutoff_safe_family_horizon_prior": score_probabilities(labels, family_horizon),
+        },
+        receipt,
+    )
+
+
 def evaluate_action_baseline(
     rows: list[dict[str, Any]],
     *,
     train_fraction: float = 0.8,
     prior_strength: float = 8.0,
+    history_window_events: int = ACTION_BASELINE_HISTORY_WINDOW_EVENTS,
     include_signal_markets: bool = False,
 ) -> dict[str, Any]:
+    if prior_strength <= 0:
+        raise ValueError("prior_strength must be positive")
     resolved = [
         row
         for row in rows
@@ -574,16 +743,65 @@ def evaluate_action_baseline(
             for row in evaluation
         ]
 
-    predictions = {
+    legacy_static_predictions = {
         "coin_flip": [0.5] * len(evaluation),
         "train_climatology": [base_rate] * len(evaluation),
         "action_family_prior": prior_predictions(("action_family",)),
         "family_horizon_prior": prior_predictions(("action_family", "horizon_bucket")),
     }
-    metrics = {
-        name: score_probabilities(eval_labels, values) for name, values in predictions.items()
+    legacy_static_metrics = {
+        name: score_probabilities(eval_labels, values)
+        for name, values in legacy_static_predictions.items()
     }
+    metrics, cutoff_safety = _cutoff_safe_metrics(
+        train,
+        evaluation,
+        prior_strength=prior_strength,
+        history_window_events=history_window_events,
+    )
+    cutoff_safety["history_scope"] = "outer_training_events_only"
+    train_event_count = len({str(row["event_id"]) for row in train})
+    if train_event_count >= 2:
+        development_train, development_evaluation, development_cutoff = split_by_event_time(
+            train, train_fraction=train_fraction
+        )
+        development_metrics, development_cutoff_safety = _cutoff_safe_metrics(
+            development_train,
+            development_evaluation,
+            prior_strength=prior_strength,
+            history_window_events=history_window_events,
+        )
+        development_validation = {
+            "status": "completed",
+            "selection_scope": "outer_training_period_only",
+            "train_rows": len(development_train),
+            "evaluation_rows": len(development_evaluation),
+            "cutoff": development_cutoff,
+            "metrics": development_metrics,
+            "cutoff_safety": development_cutoff_safety,
+        }
+    else:
+        development_validation = {
+            "status": "not_run",
+            "selection_scope": "outer_training_period_only",
+            "reason": "at least two outer-training events are required",
+            "train_rows": len(train),
+            "evaluation_rows": 0,
+            "cutoff": None,
+            "metrics": None,
+            "cutoff_safety": None,
+        }
+    train_label_times = [_instant(row.get("market_closed_at")) for row in train]
+    unavailable_static_label_counts = [
+        sum(bool(label_time and label_time > forecast_cutoff) for label_time in train_label_times)
+        for row in evaluation
+        if (forecast_cutoff := _instant(row.get("market_opened_at"))) is not None
+    ]
+    rows_with_unavailable_static_labels = sum(
+        count > 0 for count in unavailable_static_label_counts
+    )
     report = {
+        "baseline_version": ACTION_BASELINE_VERSION,
         "ontology_version": ACTION_ONTOLOGY_VERSION,
         "evaluation_scope": (
             "all_action_and_behavioral_signal_markets"
@@ -599,22 +817,33 @@ def evaluate_action_baseline(
         "cutoff": cutoff,
         "train_yes_rate": round(base_rate, 6),
         "metrics": metrics,
+        "legacy_static_metrics_not_for_promotion": legacy_static_metrics,
+        "cutoff_safety": {
+            **cutoff_safety,
+            "evaluation_rows_with_unavailable_static_training_labels": (
+                rows_with_unavailable_static_labels
+            ),
+            "maximum_unavailable_static_training_labels": max(unavailable_static_label_counts),
+            "static_split_prior_leakage_risk_detected": (rows_with_unavailable_static_labels > 0),
+        },
+        "development_validation": development_validation,
         "promotion_gates": {
             "action_ontology": {
                 "metric": "brier",
-                "requirement": "action_family_prior beats train_climatology",
-                "passed": metrics["action_family_prior"]["brier"]
-                < metrics["train_climatology"]["brier"],
+                "requirement": ACTION_ONTOLOGY_GATE_REQUIREMENT,
+                "passed": metrics["cutoff_safe_action_family_prior"]["brier"]
+                < metrics["cutoff_safe_climatology"]["brier"],
             },
             "horizon_as_probability_feature": {
                 "metric": "brier",
                 "requirement": (
-                    "family_horizon_prior beats both action_family_prior and train_climatology"
+                    "cutoff_safe_family_horizon_prior beats both cutoff-safe action family "
+                    "and climatology"
                 ),
-                "passed": metrics["family_horizon_prior"]["brier"]
+                "passed": metrics["cutoff_safe_family_horizon_prior"]["brier"]
                 < min(
-                    metrics["action_family_prior"]["brier"],
-                    metrics["train_climatology"]["brier"],
+                    metrics["cutoff_safe_action_family_prior"]["brier"],
+                    metrics["cutoff_safe_climatology"]["brier"],
                 ),
             },
         },

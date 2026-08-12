@@ -9,7 +9,13 @@ from typing import Any
 
 import httpx
 
-from .action_forecasting import ACTION_EXPERT_PROMPT_VERSIONS, _prompt_sha256
+from .action_forecasting import (
+    ACTION_BASELINE_HISTORY_WINDOW_EVENTS,
+    ACTION_BASELINE_VERSION,
+    ACTION_EXPERT_PROMPT_VERSIONS,
+    ACTION_ONTOLOGY_GATE_REQUIREMENT,
+    _prompt_sha256,
+)
 from .budget import BudgetPolicy, finalize_spend, reserve_spend
 from .fireworks import load_local_environment
 from .fireworks_inference import (
@@ -70,6 +76,15 @@ def _require_offline_gate(path: Path) -> dict[str, Any]:
         raise RuntimeError(f"action expert inference requires an offline baseline report at {path}")
     report = json.loads(path.read_text(encoding="utf-8"))
     gate = (report.get("promotion_gates") or {}).get("action_ontology") or {}
+    cutoff_safety = report.get("cutoff_safety") or {}
+    if report.get("baseline_version") != ACTION_BASELINE_VERSION:
+        logger.error(
+            "action expert inference blocked because baseline version is invalid version=%s",
+            report.get("baseline_version"),
+        )
+        raise RuntimeError(
+            f"action expert inference requires baseline version {ACTION_BASELINE_VERSION}"
+        )
     if report.get("evaluation_scope") != "major_action_markets_only":
         logger.error(
             "action expert inference blocked because baseline scope is invalid scope=%s",
@@ -77,6 +92,32 @@ def _require_offline_gate(path: Path) -> dict[str, Any]:
         )
         raise RuntimeError(
             "action expert inference requires the major_action_markets_only baseline scope"
+        )
+    if not (
+        cutoff_safety.get("all_forecasts_cutoff_safe") is True
+        and cutoff_safety.get("forecast_time_field") == "market_opened_at"
+        and cutoff_safety.get("label_available_at_field") == "market_closed_at"
+        and cutoff_safety.get("eligibility_rule") == "market_closed_at <= market_opened_at"
+        and cutoff_safety.get("history_window_events") == ACTION_BASELINE_HISTORY_WINDOW_EVENTS
+        and cutoff_safety.get("history_scope") == "outer_training_events_only"
+    ):
+        logger.error(
+            "action expert inference blocked because baseline cutoff receipt is invalid receipt=%s",
+            cutoff_safety,
+        )
+        raise RuntimeError(
+            "action expert inference requires the verified cutoff-safe baseline receipt"
+        )
+    if not (
+        gate.get("metric") == "brier"
+        and gate.get("requirement") == ACTION_ONTOLOGY_GATE_REQUIREMENT
+    ):
+        logger.error(
+            "action expert inference blocked because baseline gate contract is invalid gate=%s",
+            gate,
+        )
+        raise RuntimeError(
+            "action expert inference requires the verified action ontology gate contract"
         )
     if gate.get("passed") is not True:
         logger.error(

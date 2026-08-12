@@ -1,9 +1,12 @@
+import json
 from datetime import UTC, datetime
 
 import pytest
 
 from predict_trump.action_forecasting import (
+    ACTION_BASELINE_VERSION,
     EXPERTS,
+    _cutoff_safe_prior_predictions,
     _prediction_payload,
     adaptive_horizon,
     aggregate_expert_predictions,
@@ -14,6 +17,7 @@ from predict_trump.action_forecasting import (
     evaluate_action_baseline,
     normalize_action_events,
 )
+from predict_trump.cli import build_parser
 from predict_trump.fireworks_action import (
     _require_offline_gate,
     _validate_action_expert_records,
@@ -148,6 +152,8 @@ def test_action_ontology_and_baseline_are_chronological() -> None:
         row = {
             "event_id": f"event-{index}",
             "event_ends_at": f"2026-{index + 1:02d}-01T00:00:00Z",
+            "market_closed_at": f"2026-{index + 1:02d}-02T00:00:00Z",
+            "market_opened_at": f"2025-{index + 1:02d}-01T00:00:00Z",
             "market_id": f"market-{index}",
             "market_question": "Will Trump sign an executive order?",
             "action_family": "executive_policy" if index % 2 else "diplomacy",
@@ -173,10 +179,11 @@ def test_action_ontology_and_baseline_are_chronological() -> None:
     assert report["evaluation_events"] == 2
     assert set(report["metrics"]) == {
         "coin_flip",
-        "train_climatology",
-        "action_family_prior",
-        "family_horizon_prior",
+        "cutoff_safe_climatology",
+        "cutoff_safe_action_family_prior",
+        "cutoff_safe_family_horizon_prior",
     }
+    assert report["cutoff_safety"]["all_forecasts_cutoff_safe"] is True
     assert set(report["promotion_gates"]) == {
         "action_ontology",
         "horizon_as_probability_feature",
@@ -191,6 +198,8 @@ def test_major_action_baseline_excludes_speech_and_post_signal_markets() -> None
             {
                 "event_id": f"event-{index}",
                 "event_ends_at": f"2026-{index + 1:02d}-01T00:00:00Z",
+                "market_closed_at": f"2026-{index + 1:02d}-02T00:00:00Z",
+                "market_opened_at": f"2025-{index + 1:02d}-01T00:00:00Z",
                 "market_id": f"market-{index}",
                 "action_family": family,
                 "horizon_bucket": "next_7_days",
@@ -203,6 +212,177 @@ def test_major_action_baseline_excludes_speech_and_post_signal_markets() -> None
 
     assert major["resolved_rows"] == 8
     assert all_signals["resolved_rows"] == 10
+
+
+def test_cutoff_safe_prior_ignores_labels_resolved_after_market_opened() -> None:
+    rows = [
+        {
+            "event_id": "known",
+            "event_ends_at": "2026-01-01T00:00:00Z",
+            "market_closed_at": "2026-01-02T00:00:00Z",
+            "market_id": "known-market",
+            "market_opened_at": "2025-12-01T00:00:00Z",
+            "action_family": "diplomacy",
+            "horizon_bucket": "next_7_days",
+            "resolved_yes": 1,
+        },
+        {
+            "event_id": "future-label",
+            "event_ends_at": "2026-03-01T00:00:00Z",
+            "market_closed_at": "2026-03-02T00:00:00Z",
+            "market_id": "future-market",
+            "market_opened_at": "2026-01-01T00:00:00Z",
+            "action_family": "diplomacy",
+            "horizon_bucket": "next_7_days",
+            "resolved_yes": 0,
+        },
+        {
+            "event_id": "target",
+            "event_ends_at": "2026-04-01T00:00:00Z",
+            "market_closed_at": "2026-04-02T00:00:00Z",
+            "market_id": "target-market",
+            "market_opened_at": "2026-02-01T00:00:00Z",
+            "action_family": "diplomacy",
+            "horizon_bucket": "next_7_days",
+            "resolved_yes": 0,
+        },
+    ]
+
+    predictions, receipt = _cutoff_safe_prior_predictions(
+        rows,
+        [rows[-1]],
+        keys=("action_family",),
+        prior_strength=8,
+        history_window_events=100,
+    )
+
+    assert predictions == [1.0]
+    assert receipt["minimum_history_rows"] == 1
+    assert receipt["eligibility_rule"] == "market_closed_at <= market_opened_at"
+
+
+def test_cutoff_safe_prior_caps_history_by_latest_distinct_events() -> None:
+    rows = [
+        {
+            "event_id": f"event-{index}",
+            "market_closed_at": f"2026-01-0{index + 1}T00:00:00Z",
+            "market_id": f"market-{index}",
+            "resolved_yes": label,
+            "action_family": "diplomacy",
+        }
+        for index, label in enumerate([1, 0, 0])
+    ]
+    target = {
+        "event_id": "target",
+        "market_id": "target-market",
+        "market_opened_at": "2026-02-01T00:00:00Z",
+        "resolved_yes": 0,
+        "action_family": "diplomacy",
+    }
+
+    predictions, receipt = _cutoff_safe_prior_predictions(
+        rows,
+        [target],
+        keys=("action_family",),
+        prior_strength=2,
+        history_window_events=2,
+    )
+
+    assert predictions == [0.0]
+    assert receipt["maximum_history_events"] == 2
+    assert receipt["maximum_history_rows"] == 2
+
+
+@pytest.mark.parametrize(
+    ("history_closed_at", "target_opened_at", "message"),
+    [
+        (None, "2026-02-01T00:00:00Z", "requires market_closed_at"),
+        ("not-a-time", "2026-02-01T00:00:00Z", "requires market_closed_at"),
+        ("2026-01-01T00:00:00Z", None, "requires market_opened_at"),
+        ("2026-01-01T00:00:00Z", "not-a-time", "requires market_opened_at"),
+    ],
+)
+def test_cutoff_safe_prior_rejects_missing_or_invalid_cutoff_fields(
+    history_closed_at: str | None,
+    target_opened_at: str | None,
+    message: str,
+) -> None:
+    history = {
+        "event_id": "history",
+        "market_id": "history-market",
+        "market_closed_at": history_closed_at,
+        "resolved_yes": 1,
+        "action_family": "diplomacy",
+    }
+    target = {
+        "event_id": "target",
+        "market_id": "target-market",
+        "market_opened_at": target_opened_at,
+        "resolved_yes": 0,
+        "action_family": "diplomacy",
+    }
+
+    with pytest.raises(ValueError, match=message):
+        _cutoff_safe_prior_predictions(
+            [history],
+            [target],
+            keys=("action_family",),
+            prior_strength=8,
+            history_window_events=100,
+        )
+
+
+def test_action_baseline_handles_minimum_two_event_corpus() -> None:
+    rows = [
+        {
+            "event_id": f"event-{index}",
+            "event_ends_at": f"2026-0{index + 1}-01T00:00:00Z",
+            "market_closed_at": f"2026-0{index + 1}-02T00:00:00Z",
+            "market_opened_at": f"2025-0{index + 1}-01T00:00:00Z",
+            "market_id": f"market-{index}",
+            "action_family": "diplomacy",
+            "horizon_bucket": "next_7_days",
+            "resolved_yes": index,
+        }
+        for index in range(2)
+    ]
+
+    report = evaluate_action_baseline(rows)
+
+    assert report["evaluation_rows"] == 1
+    assert report["development_validation"]["status"] == "not_run"
+
+
+def test_action_baseline_never_learns_from_outer_holdout_labels() -> None:
+    rows = []
+    labels = [1, 1, 1, 0, 0]
+    for index, label in enumerate(labels):
+        month = index + 1
+        rows.append(
+            {
+                "event_id": f"event-{index}",
+                "event_ends_at": f"2026-{month:02d}-20T00:00:00Z",
+                "market_closed_at": f"2026-{month:02d}-21T00:00:00Z",
+                "market_opened_at": f"2026-{month:02d}-01T00:00:00Z",
+                "market_id": f"market-{index}",
+                "action_family": "diplomacy",
+                "horizon_bucket": "next_7_days",
+                "resolved_yes": label,
+            }
+        )
+
+    report = evaluate_action_baseline(rows, train_fraction=0.6)
+
+    assert report["evaluation_rows"] == 2
+    assert report["metrics"]["cutoff_safe_climatology"]["brier"] == pytest.approx(1, abs=1e-5)
+    assert report["metrics"]["cutoff_safe_action_family_prior"]["brier"] == pytest.approx(
+        1, abs=1e-5
+    )
+
+
+def test_action_baseline_rejects_non_positive_prior_strength() -> None:
+    with pytest.raises(ValueError, match="prior_strength must be positive"):
+        evaluate_action_baseline([], prior_strength=0)
 
 
 def test_slates_support_independent_actions_and_withhold_prices_from_most_experts() -> None:
@@ -498,13 +678,35 @@ def test_paid_action_experts_fail_closed_without_a_passing_offline_gate(tmp_path
     missing = tmp_path / "missing.json"
     failed = tmp_path / "failed.json"
     wrong_scope = tmp_path / "wrong-scope.json"
+    legacy_passing = tmp_path / "legacy-passing.json"
     failed.write_text(
-        '{"evaluation_scope":"major_action_markets_only",'
-        '"promotion_gates":{"action_ontology":{"metric":"brier","passed":false}}}',
+        f'{{"baseline_version":"{ACTION_BASELINE_VERSION}",'
+        '"evaluation_scope":"major_action_markets_only",'
+        '"cutoff_safety":{"all_forecasts_cutoff_safe":true,'
+        '"forecast_time_field":"market_opened_at",'
+        '"label_available_at_field":"market_closed_at",'
+        '"eligibility_rule":"market_closed_at <= market_opened_at",'
+        '"history_window_events":100,"history_scope":"outer_training_events_only"},'
+        '"promotion_gates":{"action_ontology":{"metric":"brier",'
+        '"requirement":"cutoff_safe_action_family_prior beats cutoff_safe_climatology",'
+        '"passed":false}}}',
         encoding="utf-8",
     )
     wrong_scope.write_text(
-        '{"evaluation_scope":"all_action_and_behavioral_signal_markets",'
+        f'{{"baseline_version":"{ACTION_BASELINE_VERSION}",'
+        '"evaluation_scope":"all_action_and_behavioral_signal_markets",'
+        '"cutoff_safety":{"all_forecasts_cutoff_safe":true,'
+        '"forecast_time_field":"market_opened_at",'
+        '"label_available_at_field":"market_closed_at",'
+        '"eligibility_rule":"market_closed_at <= market_opened_at",'
+        '"history_window_events":100,"history_scope":"outer_training_events_only"},'
+        '"promotion_gates":{"action_ontology":{"metric":"brier",'
+        '"requirement":"cutoff_safe_action_family_prior beats cutoff_safe_climatology",'
+        '"passed":true}}}',
+        encoding="utf-8",
+    )
+    legacy_passing.write_text(
+        '{"evaluation_scope":"major_action_markets_only",'
         '"promotion_gates":{"action_ontology":{"metric":"brier","passed":true}}}',
         encoding="utf-8",
     )
@@ -515,6 +717,74 @@ def test_paid_action_experts_fail_closed_without_a_passing_offline_gate(tmp_path
         _require_offline_gate(failed)
     with pytest.raises(RuntimeError, match="major_action_markets_only"):
         _require_offline_gate(wrong_scope)
+    with pytest.raises(RuntimeError, match=f"baseline version {ACTION_BASELINE_VERSION}"):
+        _require_offline_gate(legacy_passing)
+
+
+def _passing_action_baseline_report() -> dict:
+    return {
+        "baseline_version": ACTION_BASELINE_VERSION,
+        "evaluation_scope": "major_action_markets_only",
+        "cutoff_safety": {
+            "all_forecasts_cutoff_safe": True,
+            "forecast_time_field": "market_opened_at",
+            "label_available_at_field": "market_closed_at",
+            "eligibility_rule": "market_closed_at <= market_opened_at",
+            "history_window_events": 100,
+            "history_scope": "outer_training_events_only",
+        },
+        "promotion_gates": {
+            "action_ontology": {
+                "metric": "brier",
+                "requirement": (
+                    "cutoff_safe_action_family_prior beats cutoff_safe_climatology"
+                ),
+                "passed": True,
+            }
+        },
+    }
+
+
+def test_paid_action_experts_accept_verified_cutoff_safe_gate(tmp_path) -> None:
+    baseline = tmp_path / "passing.json"
+    report = _passing_action_baseline_report()
+    baseline.write_text(json.dumps(report), encoding="utf-8")
+
+    assert _require_offline_gate(baseline) == report
+
+
+@pytest.mark.parametrize(
+    ("section", "replacement", "message"),
+    [
+        ("cutoff_safety", {}, "cutoff-safe baseline receipt"),
+        (
+            "promotion_gates",
+            {"action_ontology": {"metric": "log_loss", "passed": True}},
+            "action ontology gate contract",
+        ),
+    ],
+)
+def test_paid_action_experts_reject_malformed_gate_receipts(
+    tmp_path,
+    section: str,
+    replacement: dict,
+    message: str,
+) -> None:
+    baseline = tmp_path / f"malformed-{section}.json"
+    report = _passing_action_baseline_report()
+    report[section] = replacement
+    baseline.write_text(json.dumps(report), encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match=message):
+        _require_offline_gate(baseline)
+
+
+def test_action_baseline_cli_forwards_history_window_setting() -> None:
+    args = build_parser().parse_args(
+        ["action-baseline", "--history-window-events", "17"]
+    )
+
+    assert args.history_window_events == 17
 
 
 def test_paid_action_experts_reject_unsafe_or_mutated_prompts() -> None:
